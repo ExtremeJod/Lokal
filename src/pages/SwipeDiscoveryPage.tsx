@@ -29,6 +29,7 @@ import {
 } from '../types/travel';
 import { DestinationImage } from '../components/DestinationImage';
 import { CategoryBadge } from '../components/CategoryBadge';
+import { AttractionPracticalDetails } from '../components/AttractionPracticalDetails';
 import { useApp } from '../context/AppContext';
 import { formatDurationMinutes } from '../utils/dates';
 
@@ -64,19 +65,25 @@ function ActiveSwipeCard({
       style={{ x, rotate }}
       drag="x"
       dragConstraints={{ left: 0, right: 0 }}
-      dragElastic={0.85}
+      dragElastic={0.92}
+      dragTransition={{ bounceStiffness: 380, bounceDamping: 26 }}
       onDragEnd={handleDragEnd}
-      initial={{ scale: 0.96, opacity: 0, y: 12 }}
-      animate={{ scale: 1, opacity: 1, y: 0 }}
-      exit={{
-        x: exitDirection === 'right' ? 420 : exitDirection === 'left' ? -420 : 0,
-        rotate: exitDirection === 'right' ? 16 : exitDirection === 'left' ? -16 : 0,
-        opacity: 0,
-        transition: { duration: 0.24, ease: 'easeOut' },
+      initial={{ scale: 0.955, opacity: 0.82, y: 12 }}
+      animate={{
+        scale: 1,
+        opacity: 1,
+        y: 0,
+        transition: { type: 'spring', stiffness: 320, damping: 28, mass: 0.85 },
       }}
-      transition={{ duration: 0.22, ease: 'easeOut' }}
-      whileDrag={{ cursor: 'grabbing' }}
-      className="relative z-10 w-full cursor-grab touch-pan-y select-none overflow-hidden rounded-[28px] border border-border/80 bg-white shadow-swipe"
+      exit={{
+        x: exitDirection === 'right' ? 460 : exitDirection === 'left' ? -460 : 0,
+        rotate: exitDirection === 'right' ? 18 : exitDirection === 'left' ? -18 : 0,
+        opacity: 0,
+        scale: 0.94,
+        transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
+      }}
+      whileDrag={{ cursor: 'grabbing', scale: 1.015 }}
+      className="relative z-10 w-full cursor-grab touch-pan-y select-none overflow-hidden rounded-[28px] border border-border/80 bg-white shadow-swipe will-change-transform"
     >
       {/* Visual Feedback Stamps */}
       <motion.div
@@ -140,6 +147,8 @@ function ActiveSwipeCard({
             Tip: {attraction.tip}
           </p>
         )}
+
+        <AttractionPracticalDetails attraction={attraction} />
       </div>
     </motion.div>
   );
@@ -169,7 +178,10 @@ export function SwipeDiscoveryPage() {
 
   const allDestinationCards = useMemo(() => {
     if (!destination) return [];
-    return getAttractionsForDestination(destination.id, { maxCards: DEFAULT_CARD_LIMIT });
+    return getAttractionsForDestination(destination.id, {
+      maxCards: DEFAULT_CARD_LIMIT,
+      seasonal: true,
+    });
   }, [destination]);
 
   const session = destination ? getOrCreateSession(destination.id) : null;
@@ -195,7 +207,7 @@ export function SwipeDiscoveryPage() {
     if (action === 'like') {
       showToast(`Saved ${currentCard.name}`);
     }
-    window.setTimeout(() => setIsAnimating(false), 180);
+    window.setTimeout(() => setIsAnimating(false), 120);
   };
 
   const handleUndo = async () => {
@@ -297,9 +309,13 @@ export function SwipeDiscoveryPage() {
         {currentCard ? (
           <>
             {nextCard && (
-              <div
+              <motion.div
+                key={`preview-${nextCard.id}`}
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-x-3 top-3 z-0 scale-[0.96] overflow-hidden rounded-[28px] border border-border/70 bg-white opacity-75 shadow-card"
+                initial={{ scale: 0.92, y: 18, opacity: 0.5 }}
+                animate={{ scale: 0.955, y: 12, opacity: 0.82 }}
+                transition={{ type: 'spring', stiffness: 280, damping: 26 }}
+                className="pointer-events-none absolute inset-x-2 top-0 z-0 overflow-hidden rounded-[28px] border border-border/70 bg-white shadow-card will-change-transform"
               >
                 <DestinationImage
                   src={nextCard.image}
@@ -311,10 +327,10 @@ export function SwipeDiscoveryPage() {
                 <div className="p-5">
                   <p className="font-serif text-xl text-ink/70">{nextCard.name}</p>
                 </div>
-              </div>
+              </motion.div>
             )}
 
-            <AnimatePresence mode="popLayout" initial={false}>
+            <AnimatePresence initial={false} custom={exitDirection}>
               <ActiveSwipeCard
                 key={currentCard.id}
                 attraction={currentCard}

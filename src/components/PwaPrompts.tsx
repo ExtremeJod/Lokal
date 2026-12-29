@@ -1,5 +1,4 @@
-import { Download, RefreshCw, Share, WifiOff, X } from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import { Download, RefreshCw, Share, X } from 'lucide-react';
 
 interface PwaPromptsProps {
   showInstallBanner: boolean;
@@ -17,29 +16,13 @@ export function PwaPrompts({
   showInstallBanner,
   showIosInstallGuide,
   needRefresh,
-  offlineReady,
   onInstall,
   onDismissInstall,
   onApplyUpdate,
   onPostponeUpdate,
-  onDismissOfflineReady,
 }: PwaPromptsProps) {
-  const { isOnline } = useApp();
-
   return (
     <>
-      {!isOnline && (
-        <div
-          role="status"
-          className="fixed top-[68px] left-1/2 z-40 -translate-x-1/2 px-4 md:top-[76px]"
-        >
-          <div className="inline-flex items-center gap-2 rounded-full border border-sand-dark bg-white/95 px-4 py-1.5 text-xs font-medium text-ink shadow-floating backdrop-blur">
-            <WifiOff className="h-3.5 w-3.5 text-terracotta" />
-            Offline mode — saved trips and cached pages remain available
-          </div>
-        </div>
-      )}
-
       {needRefresh && (
         <div
           role="dialog"
@@ -72,27 +55,6 @@ export function PwaPrompts({
                 </button>
               </div>
             </div>
-          </div>
-        </div>
-      )}
-
-      {!needRefresh && offlineReady && (
-        <div
-          role="status"
-          className="fixed right-4 bottom-24 left-4 z-40 mx-auto max-w-sm rounded-2xl border border-sage/25 bg-white px-4 py-3 shadow-floating md:right-6 md:bottom-6 md:left-auto"
-        >
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs font-medium text-ink">
-              LOKAL is ready for offline use.
-            </p>
-            <button
-              type="button"
-              onClick={onDismissOfflineReady}
-              className="rounded-full p-1 text-ink-soft hover:bg-surface-warm hover:text-ink"
-              aria-label="Dismiss offline notice"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
           </div>
         </div>
       )}

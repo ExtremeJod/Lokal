@@ -1,4 +1,5 @@
 import { DEFAULT_CARD_LIMIT, type Attraction, type AttractionCategory } from '../../types/travel';
+import { sortAttractionsBySeasonAndPopularity } from '../../services/seasonalDiscovery';
 import { RAJASTHAN_ATTRACTIONS } from './rajasthan';
 import { HIMALAYA_ATTRACTIONS } from './himalaya';
 import { NORTH_INDIA_ATTRACTIONS } from './north';
@@ -19,7 +20,7 @@ const ATTRACTION_MAP = new Map<string, Attraction>(ALL_ATTRACTIONS.map((a) => [a
  */
 export function getAttractionsForDestination(
   destinationId: string,
-  options?: { maxCards?: number; category?: AttractionCategory | 'All' },
+  options?: { maxCards?: number; category?: AttractionCategory | 'All'; seasonal?: boolean },
 ): Attraction[] {
   const maxCards = Math.min(options?.maxCards ?? DEFAULT_CARD_LIMIT, DEFAULT_CARD_LIMIT);
   const seenIds = new Set<string>();
@@ -37,7 +38,11 @@ export function getAttractionsForDestination(
     return true;
   });
 
-  return filtered.sort((a, b) => a.popularityRank - b.popularityRank).slice(0, maxCards);
+  const sorted = options?.seasonal
+    ? sortAttractionsBySeasonAndPopularity(filtered)
+    : filtered.sort((a, b) => a.popularityRank - b.popularityRank);
+
+  return sorted.slice(0, maxCards);
 }
 
 /**

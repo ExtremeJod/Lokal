@@ -19,6 +19,8 @@ export type TimeOfDay = 'Morning' | 'Afternoon' | 'Evening' | 'Anytime';
 
 export type RegionType = 'State' | 'Union Territory';
 
+export type IndianSeason = 'Winter' | 'Summer' | 'Monsoon' | 'Autumn';
+
 export interface RegionInfo {
   id: string;
   name: string;
@@ -36,6 +38,8 @@ export interface Destination {
   coverImage: string;
   recommendedDays: string;
   bestSeason: string;
+  suitableSeasons: IndianSeason[];
+  monsoonAdvisory?: string;
   highlights: string[];
   featured?: boolean;
   popular?: boolean;
@@ -58,6 +62,14 @@ export interface Attraction {
   suggestedTime: TimeOfDay;
   entryFee?: string;
   feeVerified?: boolean;
+  openingTime?: string;
+  closingTime?: string;
+  weeklyClosedOn?: string;
+  contactNumber?: string;
+  enquiryHours?: string;
+  address?: string;
+  bestSeasons?: IndianSeason[];
+  seasonalNote?: string;
   popularityRank: number;
   image?: string;
   coordinates: {
@@ -141,6 +153,9 @@ export interface DestinationSession {
 
 export interface UserPreferences {
   displayName: string;
+  email?: string;
+  homeAddress?: string;
+  avatarDataUrl?: string;
   homeCity: string;
   defaultPace: TravelPace;
   defaultTravellers: number;

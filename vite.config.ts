@@ -9,7 +9,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'prompt',
-      includeAssets: ['favicon.svg', 'icons/*.svg', 'icons/*.png', 'images/*.jpg', 'images/*.png', 'images/*.webp'],
+      includeAssets: ['lokal-logo.png', 'lokal-mark.png', 'icons/*.png', 'images/*.jpg', 'images/*.png', 'images/*.webp'],
       manifest: {
         name: 'LOKAL — Travel Discovery & Itinerary Planner',
         short_name: 'LOKAL',

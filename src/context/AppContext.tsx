@@ -453,6 +453,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           patch.displayName !== undefined
             ? sanitizeUserText(patch.displayName, 40) || 'Traveler'
             : preferences.displayName,
+        email:
+          patch.email !== undefined
+            ? sanitizeUserText(patch.email, 80)
+            : preferences.email,
+        homeAddress:
+          patch.homeAddress !== undefined
+            ? sanitizeUserText(patch.homeAddress, 120)
+            : preferences.homeAddress,
+        avatarDataUrl:
+          patch.avatarDataUrl !== undefined
+            ? patch.avatarDataUrl.startsWith('data:image/')
+              ? patch.avatarDataUrl
+              : undefined
+            : preferences.avatarDataUrl,
         homeCity:
           patch.homeCity !== undefined
             ? sanitizeUserText(patch.homeCity, 50)

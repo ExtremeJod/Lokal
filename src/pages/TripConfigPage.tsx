@@ -11,7 +11,7 @@ import {
   Sparkles,
   Users,
 } from 'lucide-react';
-import { getDestinationById } from '../data/destinations';
+import { getDestinationById, DESTINATIONS } from '../data/destinations';
 import type { TransportMode, TravelPace } from '../types/travel';
 import { useApp } from '../context/AppContext';
 import { formatDateRange } from '../utils/dates';
@@ -144,6 +144,32 @@ export function TripConfigPage() {
           </div>
 
           <div className="space-y-7 p-5 sm:p-7">
+            {/* Where am I going? */}
+            <section>
+              <label htmlFor="cfg-destination" className="block text-sm font-semibold text-ink">
+                Where am I going?
+              </label>
+              <p className="mt-0.5 text-xs text-ink-muted">
+                Switch destinations anytime to configure a trip for another city or state.
+              </p>
+              <select
+                id="cfg-destination"
+                value={destination.id}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setActiveDestination(nextId);
+                  navigate(`/destination/${nextId}/plan`);
+                }}
+                className="mt-2.5 h-11 w-full rounded-xl border border-border bg-surface px-3.5 text-sm font-medium text-ink focus:border-teal focus:bg-white focus:outline-none sm:max-w-sm"
+              >
+                {DESTINATIONS.map((dest) => (
+                  <option key={dest.id} value={dest.id}>
+                    {dest.name} — {dest.regionType === 'Union Territory' ? `${dest.stateName} (UT)` : dest.stateName}
+                  </option>
+                ))}
+              </select>
+            </section>
+
             {/* Dates & Duration */}
             <section>
               <h2 className="text-sm font-semibold text-ink">Dates & duration</h2>

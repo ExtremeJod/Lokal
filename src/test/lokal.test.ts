@@ -17,6 +17,7 @@ import {
 import { isSafeUrl, sanitizeUserText } from '../utils/sanitize';
 import { DEFAULT_CARD_LIMIT, type Attraction } from '../types/travel';
 import { lokalStore } from '../db/lokalDb';
+import { getSeasonalDestinations, getSeasonForDate } from '../services/seasonalDiscovery';
 
 describe('Destination & attraction dataset integrity', () => {
   it('includes all required Indian destinations and separates Chandigarh (UT) from Punjab', () => {
@@ -169,5 +170,22 @@ describe('Independent saved itineraries persistence', () => {
     const remaining = await lokalStore.getAllItineraries();
     expect(remaining).toHaveLength(1);
     expect(remaining[0].name).toBe('Udaipur Weekend Explorer');
+  });
+});
+
+describe('Seasonal discovery', () => {
+  it('identifies Indian seasons by month and ranks suitable destinations higher', () => {
+    expect(getSeasonForDate(new Date('2026-12-15')).season).toBe('Winter');
+    expect(getSeasonForDate(new Date('2026-05-15')).season).toBe('Summer');
+    expect(getSeasonForDate(new Date('2026-07-15')).season).toBe('Monsoon');
+
+    const summerRanked = getSeasonalDestinations(DESTINATIONS, new Date('2026-05-15'));
+    const topSummerIds = summerRanked.slice(0, 4).map((d) => d.id);
+    expect(topSummerIds).toContain('manali');
+
+    const monsoonRanked = getSeasonalDestinations(DESTINATIONS, new Date('2026-07-15'));
+    const udaipurIdx = monsoonRanked.findIndex((d) => d.id === 'udaipur');
+    const manaliIdx = monsoonRanked.findIndex((d) => d.id === 'manali');
+    expect(udaipurIdx).toBeLessThan(manaliIdx);
   });
 });

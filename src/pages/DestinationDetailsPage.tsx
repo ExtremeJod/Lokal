@@ -16,6 +16,7 @@ import { getDestinationById } from '../data/destinations';
 import { getAttractionsForDestination } from '../data/attractions';
 import { DestinationImage } from '../components/DestinationImage';
 import { CategoryBadge } from '../components/CategoryBadge';
+import { AttractionPracticalDetails } from '../components/AttractionPracticalDetails';
 import { useApp } from '../context/AppContext';
 import { formatDateRange, formatDurationMinutes } from '../utils/dates';
 
@@ -50,7 +51,7 @@ export function DestinationDetailsPage() {
   }
 
   const session = getOrCreateSession(destination.id);
-  const attractions = getAttractionsForDestination(destination.id);
+  const attractions = getAttractionsForDestination(destination.id, { seasonal: true });
   const savedCount = session.savedAttractionIds.length;
   const { draft } = session;
 
@@ -124,21 +125,27 @@ export function DestinationDetailsPage() {
                 {attractions.slice(0, 4).map((place) => (
                   <div
                     key={place.id}
-                    className="flex items-start justify-between gap-3 rounded-2xl border border-border/70 bg-surface/60 p-3.5"
+                    className="space-y-2.5 rounded-2xl border border-border/70 bg-surface/60 p-3.5"
                   >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-sm font-semibold text-ink">{place.name}</p>
-                        <CategoryBadge category={place.category} />
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-semibold text-ink">{place.name}</p>
+                          <CategoryBadge category={place.category} />
+                        </div>
+                        <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-muted">
+                          {place.description}
+                        </p>
                       </div>
-                      <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-muted">
-                        {place.description}
-                      </p>
+                      <span className="inline-flex shrink-0 items-center gap-1 text-xs text-ink-soft tabular-nums">
+                        <Clock className="h-3.5 w-3.5" />
+                        {formatDurationMinutes(place.estimatedDurationMinutes)}
+                      </span>
                     </div>
-                    <span className="inline-flex shrink-0 items-center gap-1 text-xs text-ink-soft tabular-nums">
-                      <Clock className="h-3.5 w-3.5" />
-                      {formatDurationMinutes(place.estimatedDurationMinutes)}
-                    </span>
+                    <AttractionPracticalDetails
+                      attraction={place}
+                      destinationName={destination.name}
+                    />
                   </div>
                 ))}
               </div>

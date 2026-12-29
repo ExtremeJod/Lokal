@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink, Link, useLocation } from 'react-router-dom';
-import { BookmarkCheck, Compass, Layers, Map, User } from 'lucide-react';
+import { BookmarkCheck, Compass, User } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { useApp } from '../context/AppContext';
 import { PwaPrompts } from './PwaPrompts';
@@ -12,21 +12,19 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const pwa = usePWA();
 
   const activeSession = getOrCreateSession(activeDestinationId);
-  const savedCount = activeSession.savedAttractionIds.length;
+  const myPlacesCount = activeSession.savedAttractionIds.length + itineraries.length;
 
   const isSwipeScreen = location.pathname.includes('/swipe');
 
   const navItems = [
     { to: '/', label: 'Discover', icon: Compass, exact: true },
-    { to: `/destination/${activeDestinationId}/swipe`, label: 'Swipe', icon: Layers },
-    { to: '/my-places', label: 'My Places', icon: BookmarkCheck, badge: savedCount || undefined },
-    { to: '/saved-trips', label: 'Saved Trips', icon: Map, badge: itineraries.length || undefined },
+    { to: '/my-places', label: 'My Places', icon: BookmarkCheck, badge: myPlacesCount || undefined },
     { to: '/profile', label: 'Profile', icon: User },
   ];
 
   return (
     <div className="min-h-dvh bg-surface text-ink flex flex-col">
-      {/* Desktop & Mobile Top Navigation */}
+      {/* Top Navigation */}
       <header className="sticky top-0 z-30 border-b border-border/80 bg-white/92 backdrop-blur-md pt-safe">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6 lg:px-8">
           <Link to="/" className="flex items-center focus-visible:outline-none">
@@ -40,7 +38,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 to={item.to}
                 end={item.exact}
                 className={({ isActive }) =>
-                  `relative inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-medium transition ${
+                  `relative inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium transition ${
                     isActive
                       ? 'bg-teal-soft text-teal'
                       : 'text-ink-muted hover:bg-surface-warm hover:text-ink'
@@ -62,34 +60,28 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={() => pwa.triggerInstall()}
-                className="hidden rounded-full border border-teal/25 bg-teal-soft px-3.5 py-1.5 text-xs font-semibold text-teal transition hover:bg-teal hover:text-white sm:inline-flex"
+                className="rounded-full border border-teal/25 bg-teal-soft px-3.5 py-1.5 text-xs font-semibold text-teal transition hover:bg-teal hover:text-white"
               >
                 Install app
               </button>
             )}
-            <Link
-              to={`/destination/${activeDestinationId}/plan`}
-              className="rounded-full bg-teal px-4 py-2 text-xs font-semibold text-white transition hover:bg-teal-hover sm:text-sm"
-            >
-              Plan trip
-            </Link>
           </div>
         </div>
       </header>
 
       {/* Main Content */}
       <main
-        className={`flex-1 ${isSwipeScreen ? 'pb-20 md:pb-6' : 'pb-24 md:pb-14'}`}
+        className={`flex-1 ${isSwipeScreen ? 'pb-24 md:pb-6' : 'pb-24 md:pb-14'}`}
       >
         {children}
       </main>
 
-      {/* Compact Mobile Bottom Navigation */}
+      {/* Simplified 3-Tab Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile navigation"
         className="fixed right-0 bottom-0 left-0 z-30 border-t border-border/80 bg-white/95 backdrop-blur-md pb-safe md:hidden"
       >
-        <div className="mx-auto grid max-w-lg grid-cols-5 px-1 pt-1.5">
+        <div className="mx-auto grid max-w-md grid-cols-3 px-2 pt-1.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             return (
@@ -98,7 +90,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 to={item.to}
                 end={item.exact}
                 className={({ isActive }) =>
-                  `relative flex flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-[11px] font-medium transition ${
+                  `relative flex flex-col items-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-medium transition ${
                     isActive ? 'text-teal' : 'text-ink-soft hover:text-ink'
                   }`
                 }
@@ -118,7 +110,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </div>
       </nav>
 
-      {/* PWA install & update banners + offline pill */}
+      {/* PWA install & update banners */}
       <PwaPrompts
         showInstallBanner={pwa.showInstallBanner}
         showIosInstallGuide={pwa.showIosInstallGuide}
