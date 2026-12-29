@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type {
+  ActiveTrip,
   DestinationSession,
   ItineraryDay,
   SavedItinerary,
@@ -7,6 +8,7 @@ import type {
   UserPreferences,
 } from '../types/travel';
 import {
+  createEmptyActiveTrip,
   createEmptySession,
   lokalStore,
   uiPrefs,
@@ -27,9 +29,18 @@ interface AppContextValue {
   sessions: Record<string, DestinationSession>;
   itineraries: SavedItinerary[];
   activeDestinationId: string;
+  activeTrip: ActiveTrip;
   toastMessage: string | null;
   showToast: (msg: string) => void;
   setActiveDestination: (destinationId: string) => void;
+  startNewTrip: (prefillDestinationId?: string) => Promise<void>;
+  updateActiveTrip: (patch: Partial<ActiveTrip>) => Promise<void>;
+  swipeActiveTripAttraction: (attractionId: string, action: 'like' | 'skip') => Promise<void>;
+  undoActiveTripSwipe: () => Promise<{ attractionId: string; action: 'like' | 'skip' } | null>;
+  resetActiveTripSkipped: () => Promise<void>;
+  generateActiveTripItinerary: () => Promise<{ days: ItineraryDay[]; unscheduledIds: string[] }>;
+  updateActiveTripDays: (days: ItineraryDay[]) => Promise<void>;
+  saveActiveTripItinerary: (customName: string) => Promise<SavedItinerary | null>;
   getOrCreateSession: (destinationId: string) => DestinationSession;
   swipeAttraction: (destinationId: string, attractionId: string, action: 'like' | 'skip') => Promise<void>;
   undoLastSwipe: (destinationId: string) => Promise<{ attractionId: string; action: 'like' | 'skip' } | null>;
@@ -65,7 +76,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   });
   const [sessions, setSessions] = useState<Record<string, DestinationSession>>({});
   const [itineraries, setItineraries] = useState<SavedItinerary[]>([]);
-  const [activeDestinationId, setActiveDestinationIdState] = useState<string>('udaipur');
+  const [activeDestinationId, setActiveDestinationIdState] = useState<string>('');
+  const [activeTrip, setActiveTrip] = useState<ActiveTrip>(() => createEmptyActiveTrip());
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -92,10 +104,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let active = true;
     async function hydrate() {
-      const [loadedPrefs, loadedSessions, loadedItineraries] = await Promise.all([
+      const [loadedPrefs, loadedSessions, loadedItineraries, loadedActiveTrip] = await Promise.all([
         lokalStore.getPreferences(),
         lokalStore.getAllSessions(),
         lokalStore.getAllItineraries(),
+        lokalStore.getActiveTrip(),
       ]);
       if (!active) return;
 
@@ -106,12 +119,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       const remembered = uiPrefs.getItem('active_destination') ?? loadedPrefs.activeDestinationId;
       const validDestination =
-        remembered && getDestinationById(remembered) ? remembered : 'udaipur';
+        remembered && getDestinationById(remembered) ? remembered : '';
 
       setPreferences(loadedPrefs);
       setSessions(sessionMap);
       setItineraries(loadedItineraries);
       setActiveDestinationIdState(validDestination);
+      setActiveTrip(loadedActiveTrip ?? createEmptyActiveTrip(loadedPrefs));
       setReady(true);
     }
     hydrate();
@@ -125,6 +139,216 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setActiveDestinationIdState(destinationId);
     uiPrefs.setItem('active_destination', destinationId);
   }, []);
+
+  const persistActiveTrip = useCallback(async (nextTrip: ActiveTrip) => {
+    const updated: ActiveTrip = { ...nextTrip, updatedAt: Date.now() };
+    setActiveTrip(updated);
+    await lokalStore.saveActiveTrip(updated);
+  }, []);
+
+  const startNewTrip = useCallback(
+    async (prefillDestinationId = '') => {
+      const fresh = createEmptyActiveTrip(preferences);
+      if (prefillDestinationId && getDestinationById(prefillDestinationId)) {
+        fresh.destinationId = prefillDestinationId;
+      }
+      await persistActiveTrip(fresh);
+    },
+    [preferences, persistActiveTrip],
+  );
+
+  const updateActiveTrip = useCallback(
+    async (patch: Partial<ActiveTrip>) => {
+      const destinationChanged =
+        patch.destinationId !== undefined && patch.destinationId !== activeTrip.destinationId;
+
+      const next: ActiveTrip = {
+        ...activeTrip,
+        ...patch,
+        ...(destinationChanged
+          ? {
+              savedAttractionIds: [],
+              skippedAttractionIds: [],
+              swipeHistory: [],
+              days: [],
+            }
+          : {}),
+      };
+
+      if (patch.arrivalDate && !patch.departureDate && !patch.durationDays) {
+        next.departureDate = computeDepartureFromDuration(patch.arrivalDate, next.durationDays);
+      } else if (patch.durationDays !== undefined) {
+        const safeDays = Math.max(1, Math.min(30, Math.round(patch.durationDays)));
+        next.durationDays = safeDays;
+        next.departureDate = computeDepartureFromDuration(next.arrivalDate, safeDays);
+      } else if (patch.arrivalDate || patch.departureDate) {
+        if (next.departureDate < next.arrivalDate) {
+          next.departureDate = next.arrivalDate;
+        }
+        next.durationDays = computeDurationDays(next.arrivalDate, next.departureDate);
+      }
+
+      if (patch.travellers !== undefined) {
+        next.travellers = Math.max(1, Math.min(20, Math.round(patch.travellers)));
+      }
+
+      // Sync existing itinerary dates if dates/duration changed without changing destination
+      if (
+        !destinationChanged &&
+        next.days.length > 0 &&
+        (patch.arrivalDate || patch.departureDate || patch.durationDays)
+      ) {
+        const newDates = generateDateSequence(next.arrivalDate, next.durationDays);
+        const attractionMap = new Map(
+          getAttractionsByIds(next.savedAttractionIds).map((a) => [a.id, a]),
+        );
+        next.days = newDates.map((date, idx) => {
+          const existing = next.days[idx];
+          if (existing) return { ...existing, dayNumber: idx + 1, date };
+          return recalculateDaySchedule(
+            {
+              dayNumber: idx + 1,
+              date,
+              themeZone: 'Open day / leisure',
+              stops: [],
+              mealBreaks: { lunchEstimate: '1:00 PM (approx.)' },
+            },
+            attractionMap,
+            next.pace,
+          );
+        });
+      }
+
+      await persistActiveTrip(next);
+    },
+    [activeTrip, persistActiveTrip],
+  );
+
+  const swipeActiveTripAttraction = useCallback(
+    async (attractionId: string, action: 'like' | 'skip') => {
+      const savedSet = new Set(activeTrip.savedAttractionIds);
+      const skippedSet = new Set(activeTrip.skippedAttractionIds);
+      if (action === 'like') {
+        savedSet.add(attractionId);
+        skippedSet.delete(attractionId);
+      } else {
+        skippedSet.add(attractionId);
+        savedSet.delete(attractionId);
+      }
+
+      await persistActiveTrip({
+        ...activeTrip,
+        savedAttractionIds: Array.from(savedSet),
+        skippedAttractionIds: Array.from(skippedSet),
+        swipeHistory: [
+          ...activeTrip.swipeHistory.slice(-119),
+          {
+            attractionId,
+            destinationId: activeTrip.destinationId,
+            action,
+            timestamp: Date.now(),
+          },
+        ],
+      });
+    },
+    [activeTrip, persistActiveTrip],
+  );
+
+  const undoActiveTripSwipe = useCallback(async () => {
+    if (activeTrip.swipeHistory.length === 0) return null;
+    const last = activeTrip.swipeHistory[activeTrip.swipeHistory.length - 1];
+    const nextHistory = activeTrip.swipeHistory.slice(0, -1);
+
+    const saved = activeTrip.savedAttractionIds.filter((id) => id !== last.attractionId);
+    const skipped = activeTrip.skippedAttractionIds.filter((id) => id !== last.attractionId);
+    const prior = [...nextHistory].reverse().find((r) => r.attractionId === last.attractionId);
+    if (prior?.action === 'like') saved.push(last.attractionId);
+    if (prior?.action === 'skip') skipped.push(last.attractionId);
+
+    await persistActiveTrip({
+      ...activeTrip,
+      savedAttractionIds: saved,
+      skippedAttractionIds: skipped,
+      swipeHistory: nextHistory,
+    });
+    return { attractionId: last.attractionId, action: last.action };
+  }, [activeTrip, persistActiveTrip]);
+
+  const resetActiveTripSkipped = useCallback(async () => {
+    await persistActiveTrip({ ...activeTrip, skippedAttractionIds: [] });
+  }, [activeTrip, persistActiveTrip]);
+
+  const generateActiveTripItinerary = useCallback(async () => {
+    const savedAttractions = getAttractionsByIds(activeTrip.savedAttractionIds).filter(
+      (a) => a.destinationId === activeTrip.destinationId,
+    );
+    const result = generateDeterministicItinerary({
+      savedAttractions,
+      arrivalDate: activeTrip.arrivalDate,
+      durationDays: activeTrip.durationDays,
+      pace: activeTrip.pace,
+    });
+    await persistActiveTrip({ ...activeTrip, days: result.days });
+    return result;
+  }, [activeTrip, persistActiveTrip]);
+
+  const updateActiveTripDays = useCallback(
+    async (days: ItineraryDay[]) => {
+      await persistActiveTrip({ ...activeTrip, days });
+    },
+    [activeTrip, persistActiveTrip],
+  );
+
+  const saveActiveTripItinerary = useCallback(
+    async (customName: string) => {
+      const destination = getDestinationById(activeTrip.destinationId);
+      if (!destination) return null;
+
+      const cleanName = sanitizeUserText(customName, 70) || `${destination.name} Trip`;
+      let days = activeTrip.days;
+      if (days.length === 0) {
+        const savedAttractions = getAttractionsByIds(activeTrip.savedAttractionIds).filter(
+          (a) => a.destinationId === activeTrip.destinationId,
+        );
+        days = generateDeterministicItinerary({
+          savedAttractions,
+          arrivalDate: activeTrip.arrivalDate,
+          durationDays: activeTrip.durationDays,
+          pace: activeTrip.pace,
+        }).days;
+      }
+
+      const now = Date.now();
+      const newItinerary: SavedItinerary = {
+        id: safeId('trip'),
+        name: cleanName,
+        startingLocation: sanitizeUserText(activeTrip.startingLocation, 70),
+        stateId: destination.stateId,
+        stateName: destination.stateName,
+        regionType: destination.regionType,
+        destinationId: destination.id,
+        destinationName: destination.name,
+        arrivalDate: activeTrip.arrivalDate,
+        departureDate: activeTrip.departureDate,
+        durationDays: activeTrip.durationDays,
+        travellers: activeTrip.travellers,
+        accommodation: sanitizeUserText(activeTrip.accommodation ?? '', 90),
+        transportMode: activeTrip.transportMode,
+        pace: activeTrip.pace,
+        shortlistedAttractionIds: [...activeTrip.savedAttractionIds],
+        days,
+        createdAt: now,
+        updatedAt: now,
+        isSampleEstimate: true,
+      };
+
+      await lokalStore.saveItinerary(newItinerary);
+      setItineraries((prev) => [newItinerary, ...prev]);
+      showToast(`Saved "${cleanName}"`);
+      return newItinerary;
+    },
+    [activeTrip, showToast],
+  );
 
   const getOrCreateSession = useCallback(
     (destinationId: string): DestinationSession => {
@@ -500,9 +724,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         sessions,
         itineraries,
         activeDestinationId,
+        activeTrip,
         toastMessage,
         showToast,
         setActiveDestination,
+        startNewTrip,
+        updateActiveTrip,
+        swipeActiveTripAttraction,
+        undoActiveTripSwipe,
+        resetActiveTripSkipped,
+        generateActiveTripItinerary,
+        updateActiveTripDays,
+        saveActiveTripItinerary,
         getOrCreateSession,
         swipeAttraction,
         undoLastSwipe,

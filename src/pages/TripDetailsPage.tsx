@@ -114,6 +114,7 @@ export function TripDetailsPage() {
       <div className="mt-4 rounded-[28px] border border-border/80 bg-white p-5 shadow-card sm:p-7">
         <p className="inline-flex items-center gap-1.5 text-xs font-medium text-teal">
           <MapPin className="h-3.5 w-3.5" />
+          {trip.startingLocation ? `From ${trip.startingLocation} • ` : ''}
           {trip.regionType === 'Union Territory'
             ? `${trip.stateName} (Union Territory)`
             : trip.stateName}{' '}

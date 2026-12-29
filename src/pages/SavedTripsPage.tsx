@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   CalendarDays,
@@ -28,7 +28,8 @@ interface GroupedRegion {
 }
 
 export function SavedTripsPage() {
-  const { itineraries, deleteSavedItinerary, activeDestinationId } = useApp();
+  const { itineraries, deleteSavedItinerary, startNewTrip } = useApp();
+  const navigate = useNavigate();
   const [collapsedStates, setCollapsedStates] = useState<Record<string, boolean>>({});
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -94,13 +95,17 @@ export function SavedTripsPage() {
           </p>
         </div>
 
-        <Link
-          to={`/destination/${activeDestinationId}/plan`}
+        <button
+          type="button"
+          onClick={async () => {
+            await startNewTrip();
+            navigate('/plan-trip');
+          }}
           className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-teal px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-hover"
         >
           <Plus className="h-4 w-4" />
-          New itinerary
-        </Link>
+          Plan a Trip
+        </button>
       </div>
 
       {itineraries.length === 0 ? (
@@ -182,12 +187,16 @@ export function SavedTripsPage() {
                               ({destGroup.itineraries.length})
                             </span>
                           </h3>
-                          <Link
-                            to={`/destination/${destGroup.destinationId}/plan`}
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await startNewTrip(destGroup.destinationId);
+                              navigate('/plan-trip');
+                            }}
                             className="text-xs font-medium text-teal hover:underline"
                           >
                             Plan another {destGroup.destinationName} trip
-                          </Link>
+                          </button>
                         </div>
 
                         <div className="grid gap-3 sm:grid-cols-2">

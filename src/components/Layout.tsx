@@ -7,12 +7,11 @@ import { PwaPrompts } from './PwaPrompts';
 import { usePWA } from '../hooks/usePWA';
 
 export function Layout({ children }: { children: React.ReactNode }) {
-  const { activeDestinationId, getOrCreateSession, itineraries, toastMessage } = useApp();
+  const { itineraries, toastMessage } = useApp();
   const location = useLocation();
   const pwa = usePWA();
 
-  const activeSession = getOrCreateSession(activeDestinationId);
-  const myPlacesCount = activeSession.savedAttractionIds.length + itineraries.length;
+  const myPlacesCount = itineraries.length;
 
   const isSwipeScreen = location.pathname.includes('/swipe');
 

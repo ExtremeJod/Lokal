@@ -6,6 +6,9 @@ import { DestinationDetailsPage } from './pages/DestinationDetailsPage';
 import { SwipeDiscoveryPage } from './pages/SwipeDiscoveryPage';
 import { MyPlacesPage } from './pages/MyPlacesPage';
 import { TripConfigPage } from './pages/TripConfigPage';
+import { PlanTripPage } from './pages/PlanTripPage';
+import { ExploreTripPlacesPage } from './pages/ExploreTripPlacesPage';
+import { TripItineraryPage } from './pages/TripItineraryPage';
 import { ItineraryPage } from './pages/ItineraryPage';
 import { SavedTripsPage } from './pages/SavedTripsPage';
 import { TripDetailsPage } from './pages/TripDetailsPage';
@@ -22,6 +25,9 @@ export default function App() {
             <Route path="/destination/:destinationId/swipe" element={<SwipeDiscoveryPage />} />
             <Route path="/destination/:destinationId/plan" element={<TripConfigPage />} />
             <Route path="/destination/:destinationId/itinerary" element={<ItineraryPage />} />
+            <Route path="/plan-trip" element={<PlanTripPage />} />
+            <Route path="/plan-trip/explore" element={<ExploreTripPlacesPage />} />
+            <Route path="/plan-trip/itinerary" element={<TripItineraryPage />} />
             <Route path="/my-places" element={<MyPlacesPage />} />
             <Route path="/saved-trips" element={<SavedTripsPage />} />
             <Route path="/saved-trips/:itineraryId" element={<TripDetailsPage />} />

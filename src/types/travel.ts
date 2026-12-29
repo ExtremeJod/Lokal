@@ -10,6 +10,11 @@ export type AttractionCategory =
 export type TravelPace = 'Relaxed' | 'Balanced' | 'Packed';
 
 export type TransportMode =
+  | 'Car'
+  | 'Bike'
+  | 'Public Transport'
+  | 'Walking'
+  | 'Other'
   | 'Cab / Private Car'
   | 'Auto-rickshaw & Walking'
   | 'Self-drive / Scooter'
@@ -87,6 +92,7 @@ export interface SwipeRecord {
 }
 
 export interface TripDraft {
+  startingLocation?: string;
   destinationId: string;
   arrivalDate: string; // ISO YYYY-MM-DD
   departureDate: string; // ISO YYYY-MM-DD
@@ -95,6 +101,24 @@ export interface TripDraft {
   accommodation?: string;
   transportMode: TransportMode;
   pace: TravelPace;
+}
+
+export interface ActiveTrip {
+  id: string;
+  startingLocation: string;
+  destinationId: string; // Empty string until user explicitly selects a destination
+  arrivalDate: string;
+  departureDate: string;
+  durationDays: number;
+  travellers: number;
+  accommodation?: string;
+  transportMode: TransportMode;
+  pace: TravelPace;
+  savedAttractionIds: string[];
+  skippedAttractionIds: string[];
+  swipeHistory: SwipeRecord[];
+  days: ItineraryDay[];
+  updatedAt: number;
 }
 
 export interface ScheduledStop {
@@ -120,6 +144,7 @@ export interface ItineraryDay {
 export interface SavedItinerary {
   id: string;
   name: string;
+  startingLocation?: string;
   stateId: string;
   stateName: string;
   regionType: RegionType;

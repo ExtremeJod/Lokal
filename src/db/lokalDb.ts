@@ -1,11 +1,13 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type {
+  ActiveTrip,
   DestinationSession,
   SavedItinerary,
   TripDraft,
   UserPreferences,
 } from '../types/travel';
 import { getDefaultTripDates } from '../utils/dates';
+import { safeId } from '../utils/sanitize';
 
 interface LokalDBSchema extends DBSchema {
   sessions: {
@@ -30,6 +32,7 @@ interface LokalDBSchema extends DBSchema {
 const DB_NAME = 'lokal-travel-db';
 const DB_VERSION = 1;
 const PREFS_KEY = 'default';
+const ACTIVE_TRIP_KEY = 'active_trip';
 
 const DEFAULT_PREFERENCES: UserPreferences = {
   displayName: 'Traveler',
@@ -43,6 +46,7 @@ const memoryFallback = {
   sessions: new Map<string, DestinationSession>(),
   itineraries: new Map<string, SavedItinerary>(),
   preferences: DEFAULT_PREFERENCES,
+  activeTrip: null as ActiveTrip | null,
 };
 
 function hasIndexedDB(): boolean {
@@ -75,19 +79,41 @@ async function getDb(): Promise<IDBPDatabase<LokalDBSchema> | null> {
   return dbPromise;
 }
 
+export function createEmptyActiveTrip(preferences?: Partial<UserPreferences>): ActiveTrip {
+  const { arrivalDate, departureDate, durationDays } = getDefaultTripDates(3);
+  return {
+    id: safeId('active'),
+    startingLocation: '',
+    destinationId: '',
+    arrivalDate,
+    departureDate,
+    durationDays,
+    travellers: preferences?.defaultTravellers ?? 2,
+    accommodation: '',
+    transportMode: 'Car',
+    pace: preferences?.defaultPace ?? 'Balanced',
+    savedAttractionIds: [],
+    skippedAttractionIds: [],
+    swipeHistory: [],
+    days: [],
+    updatedAt: Date.now(),
+  };
+}
+
 export function createEmptyDraft(
   destinationId: string,
   preferences?: Partial<UserPreferences>,
 ): TripDraft {
   const { arrivalDate, departureDate, durationDays } = getDefaultTripDates(3);
   return {
+    startingLocation: '',
     destinationId,
     arrivalDate,
     departureDate,
     durationDays,
     travellers: preferences?.defaultTravellers ?? 2,
     accommodation: '',
-    transportMode: 'Cab / Private Car',
+    transportMode: 'Car',
     pace: preferences?.defaultPace ?? 'Balanced',
   };
 }
@@ -119,6 +145,24 @@ export const lokalStore = {
     const db = await getDb();
     if (!db) return;
     await db.put('preferences', { id: PREFS_KEY, data: prefs });
+  },
+
+  async getActiveTrip(): Promise<ActiveTrip | null> {
+    const db = await getDb();
+    if (!db) return memoryFallback.activeTrip;
+    const record = await db.get('preferences', ACTIVE_TRIP_KEY);
+    return (record?.data as unknown as ActiveTrip) ?? null;
+  },
+
+  async saveActiveTrip(trip: ActiveTrip): Promise<void> {
+    const updated: ActiveTrip = { ...trip, updatedAt: Date.now() };
+    memoryFallback.activeTrip = updated;
+    const db = await getDb();
+    if (!db) return;
+    await db.put('preferences', {
+      id: ACTIVE_TRIP_KEY,
+      data: updated as unknown as UserPreferences,
+    });
   },
 
   async getSession(destinationId: string): Promise<DestinationSession | undefined> {

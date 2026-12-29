@@ -103,11 +103,11 @@ export function TripConfigPage() {
   return (
     <div className="mx-auto max-w-4xl px-4 pt-6 sm:px-6 sm:pt-8 lg:px-8">
       <Link
-        to={`/destination/${destination.id}/swipe`}
+        to={`/destination/${destination.id}`}
         className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink"
       >
         <ArrowLeft className="h-4 w-4" />
-        Back to {destination.name} swipe deck
+        Back to {destination.name}
       </Link>
 
       <form onSubmit={handleGenerate} className="space-y-6">
