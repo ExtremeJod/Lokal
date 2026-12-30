@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ActiveTrip,
   DestinationSession,
@@ -112,6 +112,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [cloudItineraries, setCloudItineraries] = useState<SavedItinerary[]>([]);
   const [cloudSyncLoading, setCloudSyncLoading] = useState(false);
   const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
+  const cloudLoadSeqRef = useRef<number>(0);
   const [activeDestinationId, setActiveDestinationIdState] = useState<string>('');
   const [activeTrip, setActiveTrip] = useState<ActiveTrip>(() => createEmptyActiveTrip());
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -207,26 +208,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const refreshCloudTrips = useCallback(async () => {
     if (!isAuthenticated || !user) {
+      cloudLoadSeqRef.current += 1;
       setCloudItineraries([]);
       setCloudSyncError(null);
+      setCloudSyncLoading(false);
       return;
     }
+    const seq = ++cloudLoadSeqRef.current;
     setCloudSyncLoading(true);
     setCloudSyncError(null);
     try {
       const trips = await fetchCloudTrips(user.id);
+      if (seq !== cloudLoadSeqRef.current) return;
       setCloudItineraries(trips);
     } catch (err) {
+      if (seq !== cloudLoadSeqRef.current) return;
       const message = err instanceof Error ? err.message : 'Failed to load trips from cloud.';
       setCloudSyncError(message);
     } finally {
-      setCloudSyncLoading(false);
+      if (seq === cloudLoadSeqRef.current) {
+        setCloudSyncLoading(false);
+      }
     }
   }, [isAuthenticated, user]);
 
   // Synchronize cloud trips on login and immediately clear them on logout
   useEffect(() => {
     if (!isAuthenticated || !user) {
+      cloudLoadSeqRef.current += 1;
       setCloudItineraries([]);
       setCloudSyncError(null);
       setCloudSyncLoading(false);
