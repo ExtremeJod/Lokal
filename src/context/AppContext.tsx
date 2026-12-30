@@ -839,6 +839,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       const trip = guestItineraries.find((i) => i.id === id);
       if (!trip) return;
+      if (trip.status === 'completed' || trip.status === 'cancelled' || trip.status === 'in_progress' || trip.status === 'ongoing') {
+        showToast('Only upcoming trips can be started');
+        return;
+      }
       const updated: SavedItinerary = {
         ...trip,
         status: 'in_progress',
@@ -875,6 +879,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       const trip = guestItineraries.find((i) => i.id === id);
       if (!trip) return;
+      if (trip.status !== 'in_progress' && trip.status !== 'ongoing') {
+        showToast('Only ongoing trips can be completed');
+        return;
+      }
       const updated: SavedItinerary = {
         ...trip,
         status: 'completed',
@@ -906,6 +914,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       const trip = guestItineraries.find((i) => i.id === id);
       if (!trip) return;
+      if (trip.status === 'completed' || trip.status === 'cancelled') {
+        showToast(`Trip is already permanently ${trip.status}`);
+        return;
+      }
       const prevStatus: 'upcoming' | 'ongoing' =
         trip.status === 'in_progress' || trip.status === 'ongoing' ? 'ongoing' : 'upcoming';
       const updated: SavedItinerary = {
@@ -969,11 +981,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       const trip = guestItineraries.find((i) => i.id === tripId);
       if (!trip) return;
+      if (trip.status === 'completed' || trip.status === 'cancelled') {
+        showToast('Completed and cancelled trips are read-only');
+        return;
+      }
       const visitedSet = new Set(trip.visitedAttractionIds ?? []);
       if (nextStatus === 'visited') visitedSet.add(attractionId);
       else visitedSet.delete(attractionId);
+      const nextProgress = {
+        ...(trip.locationProgress ?? {}),
+        [locationId]: {
+          locationId,
+          attractionId,
+          status: nextStatus,
+          visitedAt: nextStatus === 'visited' ? Date.now() : undefined,
+        },
+      };
       const updated: SavedItinerary = {
         ...trip,
+        locationProgress: nextProgress,
         visitedAttractionIds: Array.from(visitedSet),
         updatedAt: Date.now(),
       };

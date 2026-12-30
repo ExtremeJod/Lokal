@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   Circle,
+  Compass,
   Edit3,
   Hotel,
   MapPin,
@@ -43,6 +44,16 @@ export function TripDetailsPage() {
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState(trip?.name ?? '');
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [togglingStopIds, setTogglingStopIds] = useState<Record<string, boolean>>({});
+  const progressSectionRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    setDraftName(trip?.name ?? '');
+    setEditingName(false);
+    setConfirmStart(false);
+    setConfirmComplete(false);
+    setConfirmCancel(false);
+  }, [trip?.id, trip?.name]);
 
   // Inline lifecycle confirmation dialogs
   const [confirmStart, setConfirmStart] = useState(false);
@@ -78,14 +89,46 @@ export function TripDetailsPage() {
   const isTerminal = status === 'completed' || status === 'cancelled';
   const canDelete = !isAuthenticated || status === 'upcoming';
 
-  const isStopVisited = (stopId: string, attractionId: string) =>
-    trip.locationProgress?.[stopId]?.status === 'visited' ||
-    Boolean(trip.visitedAttractionIds?.includes(attractionId));
+  const isStopVisited = (stopId: string, attractionId: string) => {
+    const progress = trip.locationProgress?.[stopId];
+    if (progress) return progress.status === 'visited';
+    return Boolean(trip.visitedAttractionIds?.includes(attractionId));
+  };
+
+  const getStopVisitedAt = (stopId: string): number | undefined =>
+    trip.locationProgress?.[stopId]?.visitedAt;
 
   const visitedStopsCount = allStops.filter((s) => isStopVisited(s.id, s.attractionId)).length;
   const remainingStopsCount = Math.max(0, allStops.length - visitedStopsCount);
   const progressPercent =
     allStops.length > 0 ? Math.round((visitedStopsCount / allStops.length) * 100) : 0;
+  const nextPendingStop = allStops.find((s) => !isStopVisited(s.id, s.attractionId));
+  const nextPendingAttraction = nextPendingStop
+    ? getAttractionById(nextPendingStop.attractionId)
+    : undefined;
+
+  const handleContinueTrip = () => {
+    progressSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const handleToggleStop = async (stopId: string, attractionId: string, currentlyVisited: boolean) => {
+    if (status !== 'ongoing' || togglingStopIds[stopId]) return;
+    setTogglingStopIds((prev) => ({ ...prev, [stopId]: true }));
+    try {
+      await toggleLocationVisited(
+        trip.id,
+        stopId,
+        attractionId,
+        currentlyVisited ? 'pending' : 'visited',
+      );
+    } finally {
+      setTogglingStopIds((prev) => {
+        const next = { ...prev };
+        delete next[stopId];
+        return next;
+      });
+    }
+  };
 
   const handleRenameSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -286,6 +329,12 @@ export function TripDetailsPage() {
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
+            {status === 'ongoing' && allStops.length > 0 && remainingStopsCount === 0 && (
+              <p className="mt-2 text-[11px] font-medium text-teal">
+                All planned locations visited — click Complete Trip when you are ready to finalize
+                your journey.
+              </p>
+            )}
           </div>
         )}
 
@@ -321,6 +370,16 @@ export function TripDetailsPage() {
 
             {status === 'ongoing' && (
               <>
+                <button
+                  type="button"
+                  onClick={handleContinueTrip}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-teal/35 bg-teal-soft px-4 py-2 text-xs font-semibold text-teal hover:bg-teal hover:text-white"
+                >
+                  <Compass className="h-3.5 w-3.5" />
+                  {nextPendingAttraction
+                    ? `Continue Trip • Next: ${nextPendingAttraction.name}`
+                    : 'Continue Trip'}
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -533,7 +592,7 @@ export function TripDetailsPage() {
 
       {/* Individual Stop Progress Tracker (Ongoing) or Read-Only View (Completed / Cancelled) */}
       {(status === 'ongoing' || isTerminal) && trip.days.length > 0 && (
-        <section className="mt-6 space-y-4">
+        <section ref={progressSectionRef} id="location-progress-section" className="mt-6 space-y-4">
           <h2 className="text-base font-semibold text-ink">
             {status === 'ongoing' ? 'Track Location Progress' : 'Preserved Itinerary Stops'}
           </h2>
@@ -556,6 +615,8 @@ export function TripDetailsPage() {
                   {day.stops.map((stop) => {
                     const attr = getAttractionById(stop.attractionId);
                     const visited = isStopVisited(stop.id, stop.attractionId);
+                    const visitedAt = getStopVisitedAt(stop.id);
+                    const isUpdatingStop = Boolean(togglingStopIds[stop.id]);
                     return (
                       <li
                         key={stop.id}
@@ -578,6 +639,14 @@ export function TripDetailsPage() {
                             <p className="text-xs text-ink-soft">
                               {formatClock12h(stop.startTimeEstimate)} • {stop.durationMinutes} min
                               {attr?.area ? ` • ${attr.area}` : ''}
+                              {visited && visitedAt
+                                ? ` • Visited ${new Date(visitedAt).toLocaleString(undefined, {
+                                    day: 'numeric',
+                                    month: 'short',
+                                    hour: 'numeric',
+                                    minute: '2-digit',
+                                  })}`
+                                : ''}
                             </p>
                           </div>
                         </div>
@@ -585,21 +654,19 @@ export function TripDetailsPage() {
                         {status === 'ongoing' ? (
                           <button
                             type="button"
-                            onClick={() =>
-                              void toggleLocationVisited(
-                                trip.id,
-                                stop.id,
-                                stop.attractionId,
-                                visited ? 'pending' : 'visited',
-                              )
-                            }
-                            className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                            disabled={isUpdatingStop}
+                            onClick={() => void handleToggleStop(stop.id, stop.attractionId, visited)}
+                            className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 ${
                               visited
                                 ? 'border border-border bg-surface text-ink-muted hover:text-ink'
                                 : 'bg-teal-soft text-teal hover:bg-teal hover:text-white'
                             }`}
                           >
-                            {visited ? 'Mark Not Visited' : 'Mark as Visited'}
+                            {isUpdatingStop
+                              ? 'Updating...'
+                              : visited
+                                ? 'Mark Not Visited'
+                                : 'Mark as Visited'}
                           </button>
                         ) : (
                           <span
