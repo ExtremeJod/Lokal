@@ -1380,7 +1380,11 @@ export function ProfilePage() {
                 >
                   <div className="flex items-start justify-between gap-2">
                     <h3 className="text-base font-semibold text-ink">{trip.name}</h3>
-                    <TripStatusBadge status={trip.status} />
+                    <TripStatusBadge
+                      status={trip.status}
+                      visitedCount={visitedCount}
+                      totalCount={totalStops}
+                    />
                   </div>
                   <p className="mt-1 text-xs text-ink-muted">
                     {trip.destinationName}, {trip.stateName}

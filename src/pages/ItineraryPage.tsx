@@ -7,6 +7,8 @@ import {
   Bookmark,
   CalendarDays,
   Check,
+  CheckCircle2,
+  Circle,
   Clock,
   Info,
   MapPin,
@@ -29,12 +31,20 @@ import { useApp } from '../context/AppContext';
 import { formatDateRange, formatDurationMinutes, formatReadableDate } from '../utils/dates';
 import { safeId } from '../utils/sanitize';
 
+export interface ItineraryVisitTrackingProps {
+  isStopVisited: (stopId: string, attractionId: string) => boolean;
+  getStopVisitedAt?: (stopId: string) => number | undefined;
+  togglingStopIds?: Record<string, boolean>;
+  onToggleStopVisited: (stopId: string, attractionId: string, currentlyVisited: boolean) => void;
+}
+
 export interface ItineraryEditorPanelProps {
   destinationId: string;
   days: ItineraryDay[];
   shortlistedIds: string[];
   pace: 'Relaxed' | 'Balanced' | 'Packed';
   onDaysChange: (nextDays: ItineraryDay[]) => Promise<void> | void;
+  visitTracking?: ItineraryVisitTrackingProps;
 }
 
 export function ItineraryEditorPanel({
@@ -43,6 +53,7 @@ export function ItineraryEditorPanel({
   shortlistedIds,
   pace,
   onDaysChange,
+  visitTracking,
 }: ItineraryEditorPanelProps) {
   const [addMenuDay, setAddMenuDay] = useState<number | null>(null);
 
@@ -193,6 +204,12 @@ export function ItineraryEditorPanel({
                     {day.stops.map((stop, stopIdx) => {
                       const attraction = attractionLookup.get(stop.attractionId);
                       if (!attraction) return null;
+                      const visited = visitTracking
+                        ? visitTracking.isStopVisited(stop.id, stop.attractionId)
+                        : false;
+                      const visitedAt = visitTracking?.getStopVisitedAt?.(stop.id);
+                      const isUpdatingStop = Boolean(visitTracking?.togglingStopIds?.[stop.id]);
+
                       return (
                         <li key={stop.id} className="space-y-2">
                           {stop.travelTimeFromPrevMinutes ? (
@@ -201,7 +218,13 @@ export function ItineraryEditorPanel({
                             </div>
                           ) : null}
 
-                          <div className="flex flex-col gap-3 rounded-2xl border border-border/80 bg-surface/50 p-4 sm:flex-row sm:items-start sm:justify-between">
+                          <div
+                            className={`flex flex-col gap-3 rounded-2xl border p-4 transition sm:flex-row sm:items-start sm:justify-between ${
+                              visited
+                                ? 'border-emerald-200/90 bg-emerald-50/35'
+                                : 'border-border/80 bg-surface/50'
+                            }`}
+                          >
                             <div className="flex min-w-0 gap-3.5">
                               <div className="w-18 shrink-0 pt-0.5">
                                 <span className="text-xs font-semibold text-teal tabular-nums">
@@ -211,7 +234,17 @@ export function ItineraryEditorPanel({
                               </div>
                               <div className="min-w-0 space-y-1">
                                 <div className="flex flex-wrap items-center gap-2">
-                                  <h3 className="text-sm font-semibold text-ink sm:text-[0.95rem]">
+                                  {visitTracking &&
+                                    (visited ? (
+                                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                                    ) : (
+                                      <Circle className="h-4 w-4 shrink-0 text-ink-soft" />
+                                    ))}
+                                  <h3
+                                    className={`text-sm font-semibold sm:text-[0.95rem] ${
+                                      visited ? 'text-ink-muted line-through' : 'text-ink'
+                                    }`}
+                                  >
                                     {attraction.name}
                                   </h3>
                                   <CategoryBadge category={attraction.category} />
@@ -226,54 +259,92 @@ export function ItineraryEditorPanel({
                                   </span>
                                   <span>{attraction.area}</span>
                                   {attraction.entryFee && <span>{attraction.entryFee}</span>}
+                                  {visited && visitedAt && (
+                                    <span className="font-medium text-emerald-700">
+                                      Visited{' '}
+                                      {new Date(visitedAt).toLocaleString(undefined, {
+                                        day: 'numeric',
+                                        month: 'short',
+                                        hour: 'numeric',
+                                        minute: '2-digit',
+                                      })}
+                                    </span>
+                                  )}
                                 </div>
                               </div>
                             </div>
 
-                            {/* Reorder / Move / Remove Controls */}
-                            <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:flex-nowrap">
-                              <button
-                                type="button"
-                                disabled={stopIdx === 0}
-                                aria-label={`Move ${attraction.name} earlier`}
-                                onClick={() => handleMoveWithinDay(dayIdx, stopIdx, -1)}
-                                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-white text-ink-muted hover:text-ink disabled:opacity-35"
-                              >
-                                <ArrowUp className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={stopIdx === day.stops.length - 1}
-                                aria-label={`Move ${attraction.name} later`}
-                                onClick={() => handleMoveWithinDay(dayIdx, stopIdx, 1)}
-                                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-white text-ink-muted hover:text-ink disabled:opacity-35"
-                              >
-                                <ArrowDown className="h-3.5 w-3.5" />
-                              </button>
-                              {days.length > 1 && (
-                                <select
-                                  aria-label={`Move ${attraction.name} to another day`}
-                                  value={day.dayNumber}
-                                  onChange={(e) =>
-                                    handleMoveToDay(dayIdx, stop.id, Number(e.target.value))
+                            {/* Visit Toggle (Ongoing) + Reorder / Move / Remove Controls */}
+                            <div className="flex shrink-0 flex-wrap items-center gap-2 sm:flex-col sm:items-end">
+                              {visitTracking && (
+                                <button
+                                  type="button"
+                                  disabled={isUpdatingStop}
+                                  onClick={() =>
+                                    visitTracking.onToggleStopVisited(
+                                      stop.id,
+                                      stop.attractionId,
+                                      visited,
+                                    )
                                   }
-                                  className="h-8 rounded-full border border-border bg-white px-2.5 text-xs font-medium text-ink focus:border-teal focus:outline-none"
+                                  className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 ${
+                                    visited
+                                      ? 'border border-emerald-200 bg-white text-emerald-800 hover:bg-surface-warm hover:text-ink'
+                                      : 'bg-teal-soft text-teal hover:bg-teal hover:text-white'
+                                  }`}
                                 >
-                                  {days.map((d) => (
-                                    <option key={d.dayNumber} value={d.dayNumber}>
-                                      Day {d.dayNumber}
-                                    </option>
-                                  ))}
-                                </select>
+                                  {isUpdatingStop
+                                    ? 'Updating...'
+                                    : visited
+                                      ? 'Mark Not Visited'
+                                      : 'Mark as Visited'}
+                                </button>
                               )}
-                              <button
-                                type="button"
-                                aria-label={`Remove ${attraction.name} from Day ${day.dayNumber}`}
-                                onClick={() => handleRemoveStop(dayIdx, stop.id)}
-                                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-white text-ink-soft hover:border-terracotta/40 hover:bg-terracotta-soft hover:text-terracotta"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
+
+                              <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:flex-nowrap">
+                                <button
+                                  type="button"
+                                  disabled={stopIdx === 0}
+                                  aria-label={`Move ${attraction.name} earlier`}
+                                  onClick={() => handleMoveWithinDay(dayIdx, stopIdx, -1)}
+                                  className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-white text-ink-muted hover:text-ink disabled:opacity-35"
+                                >
+                                  <ArrowUp className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={stopIdx === day.stops.length - 1}
+                                  aria-label={`Move ${attraction.name} later`}
+                                  onClick={() => handleMoveWithinDay(dayIdx, stopIdx, 1)}
+                                  className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-white text-ink-muted hover:text-ink disabled:opacity-35"
+                                >
+                                  <ArrowDown className="h-3.5 w-3.5" />
+                                </button>
+                                {days.length > 1 && (
+                                  <select
+                                    aria-label={`Move ${attraction.name} to another day`}
+                                    value={day.dayNumber}
+                                    onChange={(e) =>
+                                      handleMoveToDay(dayIdx, stop.id, Number(e.target.value))
+                                    }
+                                    className="h-8 rounded-full border border-border bg-white px-2.5 text-xs font-medium text-ink focus:border-teal focus:outline-none"
+                                  >
+                                    {days.map((d) => (
+                                      <option key={d.dayNumber} value={d.dayNumber}>
+                                        Day {d.dayNumber}
+                                      </option>
+                                    ))}
+                                  </select>
+                                )}
+                                <button
+                                  type="button"
+                                  aria-label={`Remove ${attraction.name} from Day ${day.dayNumber}`}
+                                  onClick={() => handleRemoveStop(dayIdx, stop.id)}
+                                  className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-white text-ink-soft hover:border-terracotta/40 hover:bg-terracotta-soft hover:text-terracotta"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
                             </div>
                           </div>
                         </li>

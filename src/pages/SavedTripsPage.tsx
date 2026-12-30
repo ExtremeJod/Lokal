@@ -15,7 +15,11 @@ import {
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { formatDateRange } from '../utils/dates';
-import { normalizeTripStatus, TripStatusBadge } from '../components/TripStatusBadge';
+import {
+  getTripStopCounts,
+  normalizeTripStatus,
+  TripStatusBadge,
+} from '../components/TripStatusBadge';
 import type { RegionType, SavedItinerary } from '../types/travel';
 
 interface GroupedRegion {
@@ -204,10 +208,8 @@ export function SavedTripsPage() {
 
                         <div className="grid gap-3 sm:grid-cols-2">
                           {destGroup.itineraries.map((trip) => {
-                            const scheduledCount = trip.days.reduce(
-                              (sum, d) => sum + d.stops.length,
-                              0,
-                            );
+                            const { visitedCount, totalCount: scheduledCount } =
+                              getTripStopCounts(trip);
                             return (
                               <article
                                 key={trip.id}
@@ -221,7 +223,11 @@ export function SavedTripsPage() {
                                     >
                                       {trip.name}
                                     </Link>
-                                    <TripStatusBadge status={trip.status} />
+                                    <TripStatusBadge
+                                      status={trip.status}
+                                      visitedCount={visitedCount}
+                                      totalCount={scheduledCount}
+                                    />
                                   </div>
                                   {(!isAuthenticated || normalizeTripStatus(trip.status) === 'upcoming') &&
                                     (confirmDeleteId === trip.id ? (

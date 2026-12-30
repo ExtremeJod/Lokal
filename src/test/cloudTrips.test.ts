@@ -1,4 +1,5 @@
 import { describe, expect, it, beforeEach } from 'vitest';
+import { getCompletionTier } from '../components/TripStatusBadge';
 import {
   buildLegacyImportPayload,
   cloudTripToSavedItinerary,
@@ -204,5 +205,13 @@ describe('Phase 7 cloud error classification & edge cases', () => {
     ).toBe(true);
     expect(isStaleOrConflictError({ code: 'PGRST116', message: '0 rows' })).toBe(true);
     expect(isStaleOrConflictError(new TypeError('Failed to fetch'))).toBe(false);
+  });
+
+  it('classifies completion tiers: 0% -> not_completed, partial -> partially_completed, 100% -> completed', () => {
+    expect(getCompletionTier(0, 3)).toBe('not_completed');
+    expect(getCompletionTier(1, 3)).toBe('partially_completed');
+    expect(getCompletionTier(2, 3)).toBe('partially_completed');
+    expect(getCompletionTier(3, 3)).toBe('completed');
+    expect(getCompletionTier(0, 0)).toBe('completed');
   });
 });

@@ -24,7 +24,11 @@ import { ItineraryEditorPanel } from './ItineraryPage';
 import { formatDateRange, formatReadableDate, generateDateSequence } from '../utils/dates';
 import { getAttractionById, getAttractionsByIds } from '../data/attractions';
 import { formatClock12h, recalculateDaySchedule } from '../services/itineraryEngine';
-import { normalizeTripStatus, TripStatusBadge } from '../components/TripStatusBadge';
+import {
+  getCompletionTier,
+  normalizeTripStatus,
+  TripStatusBadge,
+} from '../components/TripStatusBadge';
 import type { ItineraryDay } from '../types/travel';
 
 export function TripDetailsPage() {
@@ -120,6 +124,7 @@ export function TripDetailsPage() {
   const remainingStopsCount = Math.max(0, allStops.length - visitedStopsCount);
   const progressPercent =
     allStops.length > 0 ? Math.round((visitedStopsCount / allStops.length) * 100) : 0;
+  const completionTier = getCompletionTier(visitedStopsCount, allStops.length);
   const nextPendingStop = allStops.find((s) => !isStopVisited(s.id, s.attractionId));
   const nextPendingAttraction = nextPendingStop
     ? getAttractionById(nextPendingStop.attractionId)
@@ -291,7 +296,11 @@ export function TripDetailsPage() {
               : trip.stateName}{' '}
             → {trip.destinationName}
           </p>
-          <TripStatusBadge status={trip.status} />
+          <TripStatusBadge
+            status={trip.status}
+            visitedCount={visitedStopsCount}
+            totalCount={allStops.length}
+          />
         </div>
 
         {editingName && !isTerminal ? (
@@ -509,105 +518,199 @@ export function TripDetailsPage() {
           </div>
         )}
 
-        {/* Confirm Complete Panel */}
+        {/* Confirm Complete Modal Prompt */}
         {confirmComplete && status === 'ongoing' && (
-          <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
-            <p className="text-sm font-semibold text-ink">Complete this trip?</p>
-            <p className="mt-1 text-xs text-ink-muted">
-              Completion is permanent ({visitedStopsCount}/{allStops.length} stops marked visited).
-              Add an optional review below.
-            </p>
-            <div className="mt-3 flex items-center gap-1.5">
-              {[1, 2, 3, 4, 5].map((star) => (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="complete-trip-dialog-title"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4 backdrop-blur-[2px]"
+          >
+            <div className="w-full max-w-md rounded-3xl border border-border bg-white p-6 shadow-floating">
+              <h2 id="complete-trip-dialog-title" className="text-lg font-semibold text-ink">
+                {completionTier === 'not_completed'
+                  ? 'Finish trip with 0% progress?'
+                  : completionTier === 'partially_completed'
+                    ? 'Mark trip as partially completed?'
+                    : 'Complete this trip?'}
+              </h2>
+
+              {completionTier === 'not_completed' ? (
+                <p className="mt-2 rounded-2xl border border-rose-200 bg-rose-50/80 px-3.5 py-2.5 text-xs leading-relaxed text-rose-800">
+                  You have not marked any locations as visited yet (0 of {allStops.length}, 0%).
+                  Submitting now will record this trip as{' '}
+                  <span className="font-semibold">Trip Not Completed</span>. Go back if you want to
+                  mark visited stops first.
+                </p>
+              ) : completionTier === 'partially_completed' ? (
+                <p className="mt-2 rounded-2xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900">
+                  You have visited {visitedStopsCount} of {allStops.length} locations (
+                  {progressPercent}%). Because some stops were left unvisited, submitting now will
+                  record this trip as <span className="font-semibold">Partially Completed</span>.
+                </p>
+              ) : (
+                <p className="mt-1.5 text-xs leading-relaxed text-ink-muted">
+                  All {allStops.length} planned locations have been marked visited (100%).
+                  Completion is permanent. Add an optional review below.
+                </p>
+              )}
+
+              <div className="mt-4 flex items-center gap-1.5">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <button
+                    key={star}
+                    type="button"
+                    aria-label={`Rate ${star} stars`}
+                    onClick={() => setReviewRating(star as 1 | 2 | 3 | 4 | 5)}
+                    className="p-1"
+                  >
+                    <Star
+                      className={`h-5 w-5 ${
+                        star <= reviewRating ? 'fill-amber-400 text-amber-400' : 'text-ink-soft'
+                      }`}
+                    />
+                  </button>
+                ))}
+              </div>
+              <textarea
+                rows={2}
+                maxLength={400}
+                value={reviewSummary}
+                onChange={(e) => setReviewSummary(e.target.value)}
+                placeholder="Optional trip highlights or notes..."
+                className="mt-2 w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs text-ink focus:border-teal focus:bg-white focus:outline-none"
+              />
+
+              {actionError && (
+                <p role="alert" className="mt-2 text-xs text-red-600">
+                  {actionError}
+                </p>
+              )}
+
+              <div className="mt-5 flex flex-wrap justify-end gap-2">
                 <button
-                  key={star}
                   type="button"
-                  aria-label={`Rate ${star} stars`}
-                  onClick={() => setReviewRating(star as 1 | 2 | 3 | 4 | 5)}
-                  className="p-1"
+                  disabled={busyAction !== null}
+                  onClick={() => {
+                    setConfirmComplete(false);
+                    setActionError(null);
+                  }}
+                  className="rounded-full border border-border bg-white px-4 py-2 text-xs font-medium text-ink-muted hover:text-ink"
                 >
-                  <Star
-                    className={`h-5 w-5 ${
-                      star <= reviewRating ? 'fill-amber-400 text-amber-400' : 'text-ink-soft'
-                    }`}
-                  />
+                  {completionTier === 'not_completed' ? 'Go back & mark places' : 'Keep ongoing'}
                 </button>
-              ))}
-            </div>
-            <textarea
-              rows={2}
-              maxLength={400}
-              value={reviewSummary}
-              onChange={(e) => setReviewSummary(e.target.value)}
-              placeholder="Optional trip highlights or notes..."
-              className="mt-2 w-full rounded-xl border border-border bg-white px-3 py-2 text-xs text-ink focus:border-teal focus:outline-none"
-            />
-            <div className="mt-3 flex gap-2">
-              <button
-                type="button"
-                disabled={busyAction !== null}
-                onClick={handleCompleteTrip}
-                className="rounded-full bg-teal px-4 py-1.5 text-xs font-semibold text-white hover:bg-teal-hover disabled:opacity-60"
-              >
-                {busyAction === 'complete' ? 'Completing...' : 'Confirm Complete'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmComplete(false)}
-                className="rounded-full border border-border bg-white px-4 py-1.5 text-xs text-ink-muted"
-              >
-                Keep ongoing
-              </button>
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={handleCompleteTrip}
+                  className={`rounded-full px-4 py-2 text-xs font-semibold text-white disabled:opacity-60 ${
+                    completionTier === 'not_completed'
+                      ? 'bg-rose-600 hover:bg-rose-700'
+                      : completionTier === 'partially_completed'
+                        ? 'bg-amber-600 hover:bg-amber-700'
+                        : 'bg-teal hover:bg-teal-hover'
+                  }`}
+                >
+                  {busyAction === 'complete'
+                    ? 'Saving...'
+                    : completionTier === 'not_completed'
+                      ? 'Confirm — Trip Not Completed'
+                      : completionTier === 'partially_completed'
+                        ? 'Confirm — Partially Completed'
+                        : 'Confirm Complete'}
+                </button>
+              </div>
             </div>
           </div>
         )}
 
-        {/* Confirm Cancel Panel */}
+        {/* Confirm Cancel Modal Prompt */}
         {confirmCancel && !isTerminal && (
-          <div className="mt-4 rounded-2xl border border-terracotta/30 bg-terracotta-soft/50 p-4">
-            <p className="text-sm font-semibold text-ink">Cancel this trip?</p>
-            <p className="mt-1 text-xs text-ink-muted">
-              Cancellation is permanent and distinct from completion. Your itinerary and visited
-              progress will be preserved in read-only mode.
-            </p>
-            <input
-              type="text"
-              maxLength={500}
-              value={cancelReason}
-              onChange={(e) => setCancelReason(e.target.value)}
-              placeholder="Optional reason for cancellation"
-              className="mt-2.5 h-10 w-full rounded-xl border border-border bg-white px-3 text-xs text-ink focus:border-terracotta focus:outline-none"
-            />
-            <div className="mt-3 flex gap-2">
-              <button
-                type="button"
-                disabled={busyAction !== null}
-                onClick={handleCancelTrip}
-                className="rounded-full bg-terracotta px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
-              >
-                {busyAction === 'cancel' ? 'Cancelling...' : 'Confirm Cancellation'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmCancel(false)}
-                className="rounded-full border border-border bg-white px-4 py-1.5 text-xs text-ink-muted"
-              >
-                Go back
-              </button>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cancel-trip-dialog-title"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4 backdrop-blur-[2px]"
+          >
+            <div className="w-full max-w-md rounded-3xl border border-border bg-white p-6 shadow-floating">
+              <h2 id="cancel-trip-dialog-title" className="text-lg font-semibold text-ink">
+                Cancel this trip?
+              </h2>
+              <p className="mt-1.5 text-xs leading-relaxed text-ink-muted">
+                Cancellation is permanent and distinct from completion. Your itinerary and visited
+                progress ({visitedStopsCount}/{allStops.length}) will be preserved in read-only
+                mode.
+              </p>
+              <input
+                type="text"
+                maxLength={500}
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="Optional reason for cancellation"
+                className="mt-3 h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs text-ink focus:border-terracotta focus:bg-white focus:outline-none"
+              />
+              {actionError && (
+                <p role="alert" className="mt-2 text-xs text-red-600">
+                  {actionError}
+                </p>
+              )}
+              <div className="mt-5 flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => {
+                    setConfirmCancel(false);
+                    setActionError(null);
+                  }}
+                  className="rounded-full border border-border bg-white px-4 py-2 text-xs font-medium text-ink-muted hover:text-ink"
+                >
+                  Go back
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={handleCancelTrip}
+                  className="rounded-full bg-terracotta px-4 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60"
+                >
+                  {busyAction === 'cancel' ? 'Cancelling...' : 'Confirm Cancellation'}
+                </button>
+              </div>
             </div>
           </div>
         )}
 
         {/* Permanent Completed / Cancelled Summary Banner */}
         {status === 'completed' && (
-          <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs text-ink">
-            <p className="font-semibold text-emerald-900">Completed Trip Summary</p>
+          <div
+            className={`mt-4 rounded-2xl border p-4 text-xs text-ink ${
+              completionTier === 'not_completed'
+                ? 'border-rose-200 bg-rose-50/70'
+                : completionTier === 'partially_completed'
+                  ? 'border-amber-200 bg-amber-50/70'
+                  : 'border-emerald-200 bg-emerald-50/70'
+            }`}
+          >
+            <p
+              className={`font-semibold ${
+                completionTier === 'not_completed'
+                  ? 'text-rose-800'
+                  : completionTier === 'partially_completed'
+                    ? 'text-amber-900'
+                    : 'text-emerald-900'
+              }`}
+            >
+              {completionTier === 'not_completed'
+                ? 'Trip Not Completed'
+                : completionTier === 'partially_completed'
+                  ? 'Partially Completed Trip Summary'
+                  : 'Completed Trip Summary'}
+            </p>
             <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-ink-muted">
               {trip.startedAt && (
                 <span>Started: {new Date(trip.startedAt).toLocaleDateString()}</span>
               )}
               {trip.completedAt && (
-                <span>Completed: {new Date(trip.completedAt).toLocaleDateString()}</span>
+                <span>Finished: {new Date(trip.completedAt).toLocaleDateString()}</span>
               )}
               <span>
                 Visited: {visitedStopsCount}/{allStops.length} ({progressPercent}%)
@@ -644,12 +747,10 @@ export function TripDetailsPage() {
         )}
       </div>
 
-      {/* Individual Stop Progress Tracker (Ongoing) or Read-Only View (Completed / Cancelled) */}
-      {(status === 'ongoing' || isTerminal) && trip.days.length > 0 && (
-        <section ref={progressSectionRef} id="location-progress-section" className="mt-6 space-y-4">
-          <h2 className="text-base font-semibold text-ink">
-            {status === 'ongoing' ? 'Track Location Progress' : 'Preserved Itinerary Stops'}
-          </h2>
+      {/* Read-Only Preserved Itinerary Stops (Completed / Cancelled only — no duplicate list on Ongoing) */}
+      {isTerminal && trip.days.length > 0 && (
+        <section className="mt-6 space-y-4">
+          <h2 className="text-base font-semibold text-ink">Preserved Itinerary Stops</h2>
           {trip.days.map((day) => (
             <div
               key={day.dayNumber}
@@ -670,7 +771,6 @@ export function TripDetailsPage() {
                     const attr = getAttractionById(stop.attractionId);
                     const visited = isStopVisited(stop.id, stop.attractionId);
                     const visitedAt = getStopVisitedAt(stop.id);
-                    const isUpdatingStop = Boolean(togglingStopIds[stop.id]);
                     return (
                       <li
                         key={stop.id}
@@ -705,34 +805,15 @@ export function TripDetailsPage() {
                           </div>
                         </div>
 
-                        {status === 'ongoing' ? (
-                          <button
-                            type="button"
-                            disabled={isUpdatingStop}
-                            onClick={() => void handleToggleStop(stop.id, stop.attractionId, visited)}
-                            className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 ${
-                              visited
-                                ? 'border border-border bg-surface text-ink-muted hover:text-ink'
-                                : 'bg-teal-soft text-teal hover:bg-teal hover:text-white'
-                            }`}
-                          >
-                            {isUpdatingStop
-                              ? 'Updating...'
-                              : visited
-                                ? 'Mark Not Visited'
-                                : 'Mark as Visited'}
-                          </button>
-                        ) : (
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                              visited
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : 'bg-surface-warm text-ink-soft'
-                            }`}
-                          >
-                            {visited ? 'Visited' : 'Not visited'}
-                          </span>
-                        )}
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                            visited
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-surface-warm text-ink-soft'
+                          }`}
+                        >
+                          {visited ? 'Visited' : 'Not visited'}
+                        </span>
                       </li>
                     );
                   })}
@@ -743,17 +824,28 @@ export function TripDetailsPage() {
         </section>
       )}
 
-      {/* Interactive Day Editor (Upcoming trips only, or non-terminal) */}
+      {/* Single Day-Wise Itinerary View (Upcoming + Ongoing with embedded Mark as Visited buttons) */}
       {!isTerminal && (
-        <div className="mt-6">
+        <section ref={progressSectionRef} id="location-progress-section" className="mt-6">
           <ItineraryEditorPanel
             destinationId={trip.destinationId}
             days={trip.days}
             shortlistedIds={trip.shortlistedAttractionIds}
             pace={trip.pace}
             onDaysChange={(nextDays) => updateSavedItinerary({ ...trip, days: nextDays })}
+            visitTracking={
+              status === 'ongoing'
+                ? {
+                    isStopVisited,
+                    getStopVisitedAt,
+                    togglingStopIds,
+                    onToggleStopVisited: (stopId, attractionId, currentlyVisited) =>
+                      void handleToggleStop(stopId, attractionId, currentlyVisited),
+                  }
+                : undefined
+            }
           />
-        </div>
+        </section>
       )}
     </div>
   );

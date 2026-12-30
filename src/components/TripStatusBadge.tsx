@@ -1,6 +1,7 @@
-import type { TripStatus } from '../types/travel';
+import type { SavedItinerary, TripStatus } from '../types/travel';
 
 export type NormalizedTripStatus = 'upcoming' | 'ongoing' | 'completed' | 'cancelled';
+export type CompletionTier = 'completed' | 'partially_completed' | 'not_completed';
 
 // eslint-disable-next-line react-refresh/only-export-components
 export function normalizeTripStatus(status?: TripStatus): NormalizedTripStatus {
@@ -8,6 +9,34 @@ export function normalizeTripStatus(status?: TripStatus): NormalizedTripStatus {
   if (status === 'completed') return 'completed';
   if (status === 'cancelled') return 'cancelled';
   return 'upcoming';
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function getTripStopCounts(trip: SavedItinerary): {
+  visitedCount: number;
+  totalCount: number;
+} {
+  const allStops = trip.days.flatMap((d) => d.stops);
+  const visitedCount = allStops.filter((stop) => {
+    const progress = trip.locationProgress?.[stop.id];
+    if (progress) return progress.status === 'visited';
+    return Boolean(trip.visitedAttractionIds?.includes(stop.attractionId));
+  }).length;
+  return { visitedCount, totalCount: allStops.length };
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function getCompletionTier(visitedCount?: number, totalCount?: number): CompletionTier {
+  if (
+    typeof visitedCount !== 'number' ||
+    typeof totalCount !== 'number' ||
+    totalCount <= 0
+  ) {
+    return 'completed';
+  }
+  if (visitedCount <= 0) return 'not_completed';
+  if (visitedCount < totalCount) return 'partially_completed';
+  return 'completed';
 }
 
 const BADGE_STYLES: Record<NormalizedTripStatus, { label: string; className: string }> = {
@@ -29,9 +58,33 @@ const BADGE_STYLES: Record<NormalizedTripStatus, { label: string; className: str
   },
 };
 
-export function TripStatusBadge({ status }: { status?: TripStatus }) {
+const COMPLETION_TIER_STYLES: Record<CompletionTier, { label: string; className: string }> = {
+  completed: BADGE_STYLES.completed,
+  partially_completed: {
+    label: 'Partially Completed',
+    className: 'bg-amber-50 text-amber-800 border-amber-200',
+  },
+  not_completed: {
+    label: 'Trip Not Completed',
+    className: 'bg-rose-50 text-rose-700 border-rose-200',
+  },
+};
+
+export function TripStatusBadge({
+  status,
+  visitedCount,
+  totalCount,
+}: {
+  status?: TripStatus;
+  visitedCount?: number;
+  totalCount?: number;
+}) {
   const normalized = normalizeTripStatus(status);
-  const cfg = BADGE_STYLES[normalized];
+  const cfg =
+    normalized === 'completed'
+      ? COMPLETION_TIER_STYLES[getCompletionTier(visitedCount, totalCount)]
+      : BADGE_STYLES[normalized];
+
   return (
     <span
       className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${cfg.className}`}
