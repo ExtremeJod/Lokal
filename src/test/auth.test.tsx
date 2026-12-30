@@ -195,22 +195,35 @@ describe('Phase 4 Authentication & Profile Acceptance Tests', () => {
     fireEvent.change(passwordInput, { target: { value: 'StrongPass123' } });
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
 
-    // 3. Authenticated Profile dashboard appears (Profile bug fixed!)
+    // 3. Authenticated Profile dashboard appears with basic info visible & Personal Info / Travel Prefs collapsed by default
     expect(await screen.findByRole('heading', { name: /personal information/i })).toBeInTheDocument();
     expect(screen.getAllByText('Aarav Mehta').length).toBeGreaterThan(0);
     expect(screen.getAllByText('@phase4_tester').length).toBeGreaterThan(0);
     expect(screen.getAllByText(/11111111-1111-4111-8111-111111111111/).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: /travel history/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /edit profile/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /edit preferences/i })).not.toBeInTheDocument();
 
-    // 4. Edit Profile flow
-    fireEvent.click(screen.getByRole('button', { name: /edit profile/i }));
+    // 4. Click Personal Information dropdown -> opens details -> click Edit Profile -> save
+    fireEvent.click(screen.getByRole('button', { name: /personal information/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /edit profile/i }));
     const bioInput = await screen.findByLabelText(/^bio$/i);
     fireEvent.change(bioInput, { target: { value: 'Updated travel bio for Phase 4.' } });
     fireEvent.click(screen.getByRole('button', { name: /save profile/i }));
     await screen.findByRole('button', { name: /edit profile/i });
     expect(screen.getByText('Updated travel bio for Phase 4.')).toBeInTheDocument();
 
-    // 5. Logout returns strictly to logged-out Profile
+    // 5. Click Travel Preferences dropdown -> opens summary -> click Edit Preferences -> save
+    fireEvent.click(screen.getByRole('button', { name: /travel preferences/i }));
+    expect(await screen.findByText('Slow Heritage')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /edit preferences/i }));
+    const styleInput = await screen.findByLabelText(/travel style/i);
+    fireEvent.change(styleInput, { target: { value: 'Coastal & Slow Rail' } });
+    fireEvent.click(screen.getByRole('button', { name: /save preferences/i }));
+    await screen.findByRole('button', { name: /edit preferences/i });
+    expect(screen.getByText('Coastal & Slow Rail')).toBeInTheDocument();
+
+    // 6. Logout returns strictly to logged-out Profile
     fireEvent.click(screen.getByRole('button', { name: /sign out/i }));
     expect(await screen.findByText('Your travel journey starts here.')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /personal information/i })).not.toBeInTheDocument();
