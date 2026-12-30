@@ -8,14 +8,18 @@ import {
   CheckCircle2,
   CloudUpload,
   Compass,
+  Copy,
+  History,
   LogOut,
   Mail,
   MapPin,
+  Pencil,
   Phone,
   RefreshCw,
   ShieldCheck,
   Trash2,
   User as UserIcon,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useApp } from '../context/AppContext';
@@ -30,7 +34,14 @@ import {
   type NormalizedTripStatus,
 } from '../components/TripStatusBadge';
 
-type TripTab = 'all' | NormalizedTripStatus;
+type TripTab = 'all' | NormalizedTripStatus | 'history';
+
+function formatShortDate(value?: number | string): string {
+  if (value === undefined || value === null || value === '') return '—';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
 
 const TRANSPORT_OPTIONS: TransportMode[] = [
   'Car',
@@ -86,14 +97,17 @@ export function ProfilePage() {
   } = useApp();
 
   // Profile form state
+  const [editingProfile, setEditingProfile] = useState(false);
   const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('');
+  const [avatarUrl, setAvatarUrl] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [homeCity, setHomeCity] = useState('');
   const [homeAddress, setHomeAddress] = useState('');
   const [bio, setBio] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileSaveError, setProfileSaveError] = useState<string | null>(null);
+  const [copiedUuid, setCopiedUuid] = useState(false);
 
   // Travel preferences form state
   const [preferredTransport, setPreferredTransport] = useState<TransportMode | ''>('');
@@ -121,6 +135,7 @@ export function ProfilePage() {
     if (!profile) return;
     setFullName(profile.full_name ?? '');
     setUsername(profile.username ?? '');
+    setAvatarUrl(profile.avatar_url ?? '');
     setPhoneNumber(profile.phone_number ?? '');
     setHomeCity(profile.home_city ?? '');
     setHomeAddress(profile.home_address ?? '');
@@ -169,16 +184,36 @@ export function ProfilePage() {
   }, [isAuthenticated, guestItineraries, verifiedLegacyIds]);
 
   const tripCounts = useMemo(() => {
-    const counts = { total: itineraries.length, upcoming: 0, ongoing: 0, completed: 0, cancelled: 0 };
+    const counts = {
+      total: itineraries.length,
+      upcoming: 0,
+      ongoing: 0,
+      completed: 0,
+      cancelled: 0,
+      history: 0,
+    };
     for (const t of itineraries) {
       const s = normalizeTripStatus(t.status);
       counts[s] += 1;
+      if (s === 'completed' || s === 'cancelled') counts.history += 1;
     }
     return counts;
   }, [itineraries]);
 
   const filteredTrips = useMemo(() => {
     if (activeTab === 'all') return itineraries;
+    if (activeTab === 'history') {
+      return itineraries
+        .filter((t) => {
+          const s = normalizeTripStatus(t.status);
+          return s === 'completed' || s === 'cancelled';
+        })
+        .sort((a, b) => {
+          const aTime = new Date(a.completedAt ?? a.cancelledAt ?? a.updatedAt).getTime();
+          const bTime = new Date(b.completedAt ?? b.cancelledAt ?? b.updatedAt).getTime();
+          return bTime - aTime;
+        });
+    }
     return itineraries.filter((t) => normalizeTripStatus(t.status) === activeTab);
   }, [itineraries, activeTab]);
 
@@ -248,11 +283,17 @@ export function ProfilePage() {
       setProfileSaveError('Username must be 3–30 letters, numbers, or underscores.');
       return;
     }
+    const cleanAvatar = avatarUrl.trim();
+    if (cleanAvatar && !/^https?:\/\/\S+$/i.test(cleanAvatar)) {
+      setProfileSaveError('Profile picture URL must start with https:// or http://');
+      return;
+    }
     setSavingProfile(true);
     setProfileSaveError(null);
     const res = await updateProfile({
       full_name: fullName.trim().slice(0, 100),
       username: cleanUsername,
+      avatar_url: cleanAvatar ? cleanAvatar.slice(0, 500) : null,
       phone_number: phoneNumber.trim() ? phoneNumber.trim().slice(0, 25) : null,
       home_city: homeCity.trim() ? homeCity.trim().slice(0, 80) : null,
       home_address: homeAddress.trim() ? homeAddress.trim().slice(0, 200) : null,
@@ -263,7 +304,33 @@ export function ProfilePage() {
       setProfileSaveError(res.error);
       return;
     }
+    setEditingProfile(false);
     showToast('Profile updated');
+  };
+
+  const handleCancelEditProfile = () => {
+    if (profile) {
+      setFullName(profile.full_name ?? '');
+      setUsername(profile.username ?? '');
+      setAvatarUrl(profile.avatar_url ?? '');
+      setPhoneNumber(profile.phone_number ?? '');
+      setHomeCity(profile.home_city ?? '');
+      setHomeAddress(profile.home_address ?? '');
+      setBio(profile.bio ?? '');
+    }
+    setProfileSaveError(null);
+    setEditingProfile(false);
+  };
+
+  const handleCopyUuid = async () => {
+    try {
+      await navigator.clipboard.writeText(user.id);
+      setCopiedUuid(true);
+      showToast('Account UUID copied');
+      window.setTimeout(() => setCopiedUuid(false), 1800);
+    } catch {
+      showToast('Unable to copy UUID');
+    }
   };
 
   const handleSavePreferences = async (e: React.FormEvent) => {
@@ -400,10 +467,19 @@ export function ProfilePage() {
               <Mail className="h-3.5 w-3.5 text-sky" />
               {user.email}
             </p>
-            <p className="mt-1 inline-flex items-center gap-1.5 font-mono text-[11px] text-ink-soft">
+            <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-ink-soft">
               <ShieldCheck className="h-3.5 w-3.5 text-teal" />
-              ID: {user.id}
-            </p>
+              <span>Account UUID: {user.id}</span>
+              <button
+                type="button"
+                onClick={handleCopyUuid}
+                aria-label="Copy Account UUID"
+                className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-1.5 py-0.5 font-sans text-[10px] font-medium text-ink-muted transition hover:text-ink"
+              >
+                <Copy className="h-2.5 w-2.5" />
+                {copiedUuid ? 'Copied' : 'Copy'}
+              </button>
+            </div>
             {(profile?.home_city || profile?.phone_number) && (
               <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-ink-muted">
                 {profile.home_city && (
@@ -424,20 +500,28 @@ export function ProfilePage() {
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-          {[
-            { label: 'Total', value: tripCounts.total },
-            { label: 'Upcoming', value: tripCounts.upcoming },
-            { label: 'Ongoing', value: tripCounts.ongoing },
-            { label: 'Completed', value: tripCounts.completed },
-            { label: 'Cancelled', value: tripCounts.cancelled },
-          ].map((stat) => (
-            <div
+          {(
+            [
+              { label: 'Total Trips', value: tripCounts.total, tab: 'all' },
+              { label: 'Upcoming', value: tripCounts.upcoming, tab: 'upcoming' },
+              { label: 'Ongoing', value: tripCounts.ongoing, tab: 'ongoing' },
+              { label: 'Completed', value: tripCounts.completed, tab: 'completed' },
+              { label: 'Cancelled', value: tripCounts.cancelled, tab: 'cancelled' },
+            ] as { label: string; value: number; tab: TripTab }[]
+          ).map((stat) => (
+            <button
               key={stat.label}
-              className="rounded-2xl bg-surface px-3.5 py-2.5 text-center"
+              type="button"
+              onClick={() => setActiveTab(stat.tab)}
+              className={`rounded-2xl px-3.5 py-2.5 text-center transition ${
+                activeTab === stat.tab
+                  ? 'bg-teal-soft ring-1 ring-teal/30'
+                  : 'bg-surface hover:bg-surface-warm'
+              }`}
             >
               <p className="text-[11px] text-ink-soft">{stat.label}</p>
               <p className="mt-0.5 text-lg font-semibold text-ink tabular-nums">{stat.value}</p>
-            </div>
+            </button>
           ))}
         </div>
       </section>
@@ -539,121 +623,206 @@ export function ProfilePage() {
 
       {/* Personal Information & Travel Preferences Forms */}
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <form
-          onSubmit={handleSaveProfile}
-          className="rounded-3xl border border-border/80 bg-white p-5 shadow-card sm:p-6"
-        >
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-ink">Personal Information</h2>
-            {profileLoading && <span className="text-xs text-ink-soft">Loading...</span>}
-          </div>
-
-          <div className="mt-4 space-y-3.5">
+        <div className="rounded-3xl border border-border/80 bg-white p-5 shadow-card sm:p-6">
+          <div className="flex items-center justify-between gap-2">
             <div>
-              <label htmlFor="prof-fullname" className="block text-xs font-medium text-ink-muted">
-                Full name
-              </label>
-              <input
-                id="prof-fullname"
-                type="text"
-                maxLength={100}
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                className="mt-1 h-10 w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-ink focus:border-teal focus:bg-white focus:outline-none"
-              />
+              <h2 className="text-base font-semibold text-ink">Personal Information</h2>
+              {profileLoading && <span className="text-xs text-ink-soft">Loading...</span>}
             </div>
-
-            <div>
-              <label htmlFor="prof-username" className="block text-xs font-medium text-ink-muted">
-                Username
-              </label>
-              <input
-                id="prof-username"
-                type="text"
-                maxLength={30}
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                className="mt-1 h-10 w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-ink focus:border-teal focus:bg-white focus:outline-none"
-              />
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label htmlFor="prof-phone" className="block text-xs font-medium text-ink-muted">
-                  Phone number
-                </label>
-                <input
-                  id="prof-phone"
-                  type="tel"
-                  maxLength={25}
-                  value={phoneNumber}
-                  onChange={(e) => setPhoneNumber(e.target.value)}
-                  placeholder="+91 ..."
-                  className="mt-1 h-10 w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-ink placeholder:text-ink-soft focus:border-teal focus:bg-white focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="prof-city" className="block text-xs font-medium text-ink-muted">
-                  Home city
-                </label>
-                <input
-                  id="prof-city"
-                  type="text"
-                  maxLength={80}
-                  value={homeCity}
-                  onChange={(e) => setHomeCity(e.target.value)}
-                  placeholder="Delhi NCR"
-                  className="mt-1 h-10 w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-ink placeholder:text-ink-soft focus:border-teal focus:bg-white focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="prof-address" className="block text-xs font-medium text-ink-muted">
-                Home address (optional)
-              </label>
-              <input
-                id="prof-address"
-                type="text"
-                maxLength={200}
-                value={homeAddress}
-                onChange={(e) => setHomeAddress(e.target.value)}
-                className="mt-1 h-10 w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-ink focus:border-teal focus:bg-white focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="prof-bio" className="block text-xs font-medium text-ink-muted">
-                Bio
-              </label>
-              <textarea
-                id="prof-bio"
-                rows={3}
-                maxLength={500}
-                value={bio}
-                onChange={(e) => setBio(e.target.value)}
-                placeholder="Tell us what kind of journeys you enjoy..."
-                className="mt-1 w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-soft focus:border-teal focus:bg-white focus:outline-none"
-              />
-            </div>
-
-            {profileSaveError && (
-              <p role="alert" className="text-xs text-red-600">
-                {profileSaveError}
-              </p>
+            {!editingProfile ? (
+              <button
+                type="button"
+                onClick={() => setEditingProfile(true)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 py-1.5 text-xs font-semibold text-ink transition hover:border-teal/40 hover:bg-teal-soft/50 hover:text-teal"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                Edit Profile
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleCancelEditProfile}
+                className="inline-flex items-center gap-1 rounded-full border border-border bg-white px-3 py-1.5 text-xs font-medium text-ink-muted hover:text-ink"
+              >
+                <X className="h-3.5 w-3.5" />
+                Cancel
+              </button>
             )}
-
-            <button
-              type="submit"
-              disabled={savingProfile}
-              className="inline-flex items-center gap-2 rounded-full bg-teal px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-hover disabled:opacity-60"
-            >
-              <Check className="h-4 w-4" />
-              {savingProfile ? 'Saving...' : 'Save profile'}
-            </button>
           </div>
-        </form>
+
+          {!editingProfile ? (
+            <dl className="mt-4 space-y-3 text-sm">
+              <div className="grid grid-cols-3 gap-2 border-b border-border/50 pb-2.5">
+                <dt className="text-xs font-medium text-ink-soft">Full name</dt>
+                <dd className="col-span-2 font-medium text-ink">{profile?.full_name || '—'}</dd>
+              </div>
+              <div className="grid grid-cols-3 gap-2 border-b border-border/50 pb-2.5">
+                <dt className="text-xs font-medium text-ink-soft">Username</dt>
+                <dd className="col-span-2 text-ink">
+                  {profile?.username ? `@${profile.username}` : '—'}
+                </dd>
+              </div>
+              <div className="grid grid-cols-3 gap-2 border-b border-border/50 pb-2.5">
+                <dt className="text-xs font-medium text-ink-soft">Email</dt>
+                <dd className="col-span-2 break-all text-ink">{user.email ?? '—'}</dd>
+              </div>
+              <div className="grid grid-cols-3 gap-2 border-b border-border/50 pb-2.5">
+                <dt className="text-xs font-medium text-ink-soft">Account UUID</dt>
+                <dd className="col-span-2 break-all font-mono text-xs text-ink-muted">{user.id}</dd>
+              </div>
+              <div className="grid grid-cols-3 gap-2 border-b border-border/50 pb-2.5">
+                <dt className="text-xs font-medium text-ink-soft">Phone</dt>
+                <dd className="col-span-2 text-ink">{profile?.phone_number || 'Not set'}</dd>
+              </div>
+              <div className="grid grid-cols-3 gap-2 border-b border-border/50 pb-2.5">
+                <dt className="text-xs font-medium text-ink-soft">Home city</dt>
+                <dd className="col-span-2 text-ink">{profile?.home_city || 'Not set'}</dd>
+              </div>
+              {profile?.home_address && (
+                <div className="grid grid-cols-3 gap-2 border-b border-border/50 pb-2.5">
+                  <dt className="text-xs font-medium text-ink-soft">Address</dt>
+                  <dd className="col-span-2 text-ink">{profile.home_address}</dd>
+                </div>
+              )}
+              <div className="grid grid-cols-3 gap-2">
+                <dt className="text-xs font-medium text-ink-soft">Bio</dt>
+                <dd className="col-span-2 whitespace-pre-wrap text-ink-muted">
+                  {profile?.bio || 'No bio added yet.'}
+                </dd>
+              </div>
+            </dl>
+          ) : (
+            <form onSubmit={handleSaveProfile} className="mt-4 space-y-3.5">
+              <div>
+                <label htmlFor="prof-fullname" className="block text-xs font-medium text-ink-muted">
+                  Full name
+                </label>
+                <input
+                  id="prof-fullname"
+                  type="text"
+                  maxLength={100}
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-ink focus:border-teal focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="prof-username" className="block text-xs font-medium text-ink-muted">
+                  Username
+                </label>
+                <input
+                  id="prof-username"
+                  type="text"
+                  maxLength={30}
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-ink focus:border-teal focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="prof-avatar" className="block text-xs font-medium text-ink-muted">
+                  Profile picture URL (optional)
+                </label>
+                <input
+                  id="prof-avatar"
+                  type="url"
+                  maxLength={500}
+                  value={avatarUrl}
+                  onChange={(e) => setAvatarUrl(e.target.value)}
+                  placeholder="https://example.com/avatar.jpg"
+                  className="mt-1 h-10 w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-ink placeholder:text-ink-soft focus:border-teal focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="prof-phone" className="block text-xs font-medium text-ink-muted">
+                    Phone number
+                  </label>
+                  <input
+                    id="prof-phone"
+                    type="tel"
+                    maxLength={25}
+                    value={phoneNumber}
+                    onChange={(e) => setPhoneNumber(e.target.value)}
+                    placeholder="+91 ..."
+                    className="mt-1 h-10 w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-ink placeholder:text-ink-soft focus:border-teal focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="prof-city" className="block text-xs font-medium text-ink-muted">
+                    Home city
+                  </label>
+                  <input
+                    id="prof-city"
+                    type="text"
+                    maxLength={80}
+                    value={homeCity}
+                    onChange={(e) => setHomeCity(e.target.value)}
+                    placeholder="Delhi NCR"
+                    className="mt-1 h-10 w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-ink placeholder:text-ink-soft focus:border-teal focus:bg-white focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="prof-address" className="block text-xs font-medium text-ink-muted">
+                  Home address (optional)
+                </label>
+                <input
+                  id="prof-address"
+                  type="text"
+                  maxLength={200}
+                  value={homeAddress}
+                  onChange={(e) => setHomeAddress(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-ink focus:border-teal focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="prof-bio" className="block text-xs font-medium text-ink-muted">
+                  Bio
+                </label>
+                <textarea
+                  id="prof-bio"
+                  rows={3}
+                  maxLength={500}
+                  value={bio}
+                  onChange={(e) => setBio(e.target.value)}
+                  placeholder="Tell us what kind of journeys you enjoy..."
+                  className="mt-1 w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-soft focus:border-teal focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              {profileSaveError && (
+                <p role="alert" className="text-xs text-red-600">
+                  {profileSaveError}
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={savingProfile}
+                  className="inline-flex items-center gap-2 rounded-full bg-teal px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-hover disabled:opacity-60"
+                >
+                  <Check className="h-4 w-4" />
+                  {savingProfile ? 'Saving...' : 'Save profile'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCancelEditProfile}
+                  className="rounded-full border border-border bg-white px-4 py-2.5 text-sm font-medium text-ink-muted hover:text-ink"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
 
         <form
           onSubmit={handleSavePreferences}
@@ -855,23 +1024,25 @@ export function ProfilePage() {
         <div className="mt-4 flex flex-wrap gap-2">
           {(
             [
-              { id: 'all', label: `All (${tripCounts.total})` },
+              { id: 'all', label: `Overview (${tripCounts.total})` },
               { id: 'upcoming', label: `Upcoming (${tripCounts.upcoming})` },
               { id: 'ongoing', label: `Ongoing (${tripCounts.ongoing})` },
               { id: 'completed', label: `Completed (${tripCounts.completed})` },
               { id: 'cancelled', label: `Cancelled (${tripCounts.cancelled})` },
+              { id: 'history', label: `Travel History (${tripCounts.history})` },
             ] as { id: TripTab; label: string }[]
           ).map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
                 activeTab === tab.id
                   ? 'bg-teal text-white'
                   : 'bg-surface text-ink-muted hover:bg-surface-warm hover:text-ink'
               }`}
             >
+              {tab.id === 'history' && <History className="h-3.5 w-3.5" />}
               {tab.label}
             </button>
           ))}
@@ -889,7 +1060,11 @@ export function ProfilePage() {
         {filteredTrips.length === 0 ? (
           <div className="mt-5 rounded-2xl border border-dashed border-sand-dark bg-surface/60 px-6 py-10 text-center">
             <p className="text-sm font-medium text-ink">
-              {activeTab === 'all' ? 'No cloud trips yet' : `No ${activeTab} trips`}
+              {activeTab === 'all'
+                ? 'No cloud trips yet'
+                : activeTab === 'history'
+                  ? 'No completed or cancelled trips in your travel history yet'
+                  : `No ${activeTab} trips`}
             </p>
             <p className="mt-1 text-xs text-ink-muted">
               Plan a new trip or import existing guest trips from this device.
@@ -905,6 +1080,7 @@ export function ProfilePage() {
         ) : (
           <div className="mt-5 grid gap-3 sm:grid-cols-2">
             {filteredTrips.map((trip) => {
+              const status = normalizeTripStatus(trip.status);
               const allStops = trip.days.flatMap((d) => d.stops);
               const totalStops = allStops.length;
               const visitedCount = allStops.filter(
@@ -912,7 +1088,17 @@ export function ProfilePage() {
                   trip.locationProgress?.[s.id]?.status === 'visited' ||
                   trip.visitedAttractionIds?.includes(s.attractionId),
               ).length;
+              const remainingCount = Math.max(0, totalStops - visitedCount);
               const pct = totalStops > 0 ? Math.round((visitedCount / totalStops) * 100) : 0;
+
+              const ctaLabel =
+                status === 'ongoing'
+                  ? 'Continue Trip'
+                  : status === 'completed'
+                    ? 'View Completion Summary'
+                    : status === 'cancelled'
+                      ? 'View Read-only Itinerary'
+                      : 'View Itinerary';
 
               return (
                 <Link
@@ -930,7 +1116,28 @@ export function ProfilePage() {
                   <p className="mt-1.5 inline-flex items-center gap-1.5 text-xs text-ink-muted">
                     <CalendarDays className="h-3.5 w-3.5 text-teal" />
                     {formatDateRange(trip.arrivalDate, trip.departureDate)} ({trip.durationDays}d)
+                    {status === 'upcoming' && trip.transportMode ? ` • ${trip.transportMode}` : ''}
                   </p>
+
+                  {status === 'ongoing' && trip.startedAt && (
+                    <p className="mt-1 text-[11px] text-ink-soft">
+                      Started {formatShortDate(trip.startedAt)} • {remainingCount} remaining
+                    </p>
+                  )}
+
+                  {status === 'completed' && (
+                    <p className="mt-1 text-[11px] text-emerald-700">
+                      Completed {formatShortDate(trip.completedAt)}
+                      {trip.startedAt ? ` (started ${formatShortDate(trip.startedAt)})` : ''}
+                    </p>
+                  )}
+
+                  {status === 'cancelled' && (
+                    <p className="mt-1 text-[11px] text-terracotta">
+                      Cancelled {formatShortDate(trip.cancelledAt)} • {visitedCount} visited,{' '}
+                      {remainingCount} remaining
+                    </p>
+                  )}
 
                   {totalStops > 0 && (
                     <div className="mt-3">
@@ -949,14 +1156,20 @@ export function ProfilePage() {
                     </div>
                   )}
 
-                  {trip.cancellationReason && (
+                  {status === 'completed' && trip.tripReview?.summary && (
+                    <p className="mt-2 line-clamp-2 text-[11px] italic text-ink-muted">
+                      &ldquo;{trip.tripReview.summary}&rdquo;
+                    </p>
+                  )}
+
+                  {status === 'cancelled' && trip.cancellationReason && (
                     <p className="mt-2 line-clamp-2 text-[11px] text-terracotta">
                       Reason: {trip.cancellationReason}
                     </p>
                   )}
 
                   <span className="mt-auto inline-flex items-center gap-1 pt-3 text-xs font-semibold text-teal">
-                    View itinerary
+                    {ctaLabel}
                     <ArrowRight className="h-3.5 w-3.5" />
                   </span>
                 </Link>

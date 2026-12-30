@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { getSupabaseClient, isSupabaseConfigured, supabaseConfigError } from '../lib/supabase';
 import type { Database, ProfileRow, TravelPreferencesRow } from '../types/database';
@@ -76,9 +76,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState<boolean>(isSupabaseConfigured);
   const [profileLoading, setProfileLoading] = useState<boolean>(false);
   const [profileError, setProfileError] = useState<string | null>(null);
+  const loadSeqRef = useRef<number>(0);
+  const lastLoadedUserRef = useRef<string | null>(null);
 
-  const loadAccountData = useCallback(async (userId: string) => {
+  const loadAccountData = useCallback(async (userId: string, force = false) => {
     if (!isSupabaseConfigured) return;
+    if (!force && lastLoadedUserRef.current === userId) return;
+    const seq = ++loadSeqRef.current;
+    lastLoadedUserRef.current = userId;
     setProfileLoading(true);
     setProfileError(null);
     try {
@@ -93,6 +98,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           client.from('travel_preferences').select('*').eq('user_id', userId).maybeSingle(),
         ]);
 
+        if (seq !== loadSeqRef.current) return;
         if (profRes.error) throw profRes.error;
         if (prefRes.error) throw prefRes.error;
 
@@ -101,18 +107,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (loadedProfile) break;
         if (attempt === 0) {
           await new Promise((r) => window.setTimeout(r, 350));
+          if (seq !== loadSeqRef.current) return;
         }
       }
 
+      if (seq !== loadSeqRef.current) return;
       setProfile(loadedProfile);
       setTravelPreferences(loadedPrefs);
       if (!loadedProfile) {
+        lastLoadedUserRef.current = null;
         setProfileError('Your profile record could not be loaded. Please try refreshing.');
       }
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
+      lastLoadedUserRef.current = null;
       setProfileError(formatAuthError(err));
     } finally {
-      setProfileLoading(false);
+      if (seq === loadSeqRef.current) {
+        setProfileLoading(false);
+      }
     }
   }, []);
 
@@ -150,16 +163,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const {
       data: { subscription },
-    } = client.auth.onAuthStateChange((_event, nextSession) => {
+    } = client.auth.onAuthStateChange((event, nextSession) => {
       if (!mounted) return;
       setSession(nextSession);
       setUser(nextSession?.user ?? null);
       if (nextSession?.user) {
-        void loadAccountData(nextSession.user.id);
+        if (event !== 'TOKEN_REFRESHED') {
+          void loadAccountData(nextSession.user.id);
+        }
       } else {
+        loadSeqRef.current += 1;
+        lastLoadedUserRef.current = null;
         setProfile(null);
         setTravelPreferences(null);
         setProfileError(null);
+        setProfileLoading(false);
       }
     });
 
@@ -184,7 +202,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setSession(data.session);
         setUser(data.user);
         if (data.user) {
-          await loadAccountData(data.user.id);
+          await loadAccountData(data.user.id, true);
         }
         return { error: null };
       } catch (err) {
@@ -237,7 +255,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         setSession(data.session);
         setUser(data.session.user);
-        await loadAccountData(data.session.user.id);
+        await loadAccountData(data.session.user.id, true);
 
         // Fetch actual assigned username (in case concurrent collision triggered suffix)
         const { data: prof } = await client
@@ -260,6 +278,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async (): Promise<AuthActionResult> => {
     if (!isSupabaseConfigured) return { error: null };
+    loadSeqRef.current += 1;
+    lastLoadedUserRef.current = null;
     try {
       const client = getSupabaseClient();
       const { error } = await client.auth.signOut();
@@ -269,6 +289,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setProfile(null);
       setTravelPreferences(null);
       setProfileError(null);
+      setProfileLoading(false);
       if (error) return { error: formatAuthError(error) };
       return { error: null };
     } catch (err) {
@@ -276,6 +297,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(null);
       setProfile(null);
       setTravelPreferences(null);
+      setProfileLoading(false);
       return { error: formatAuthError(err) };
     }
   }, []);
@@ -298,7 +320,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshProfile = useCallback(async () => {
     if (!user) return;
-    await loadAccountData(user.id);
+    await loadAccountData(user.id, true);
   }, [user, loadAccountData]);
 
   const updateProfile = useCallback(
