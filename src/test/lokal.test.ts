@@ -156,6 +156,7 @@ describe('Independent saved itineraries persistence', () => {
       createdAt: Date.now(),
       updatedAt: Date.now(),
       isSampleEstimate: true,
+      status: 'finalized' as const,
     };
 
     await lokalStore.saveItinerary({ ...base, id: 'trip-1', name: 'Udaipur Family Trip' });

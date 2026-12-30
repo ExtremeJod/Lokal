@@ -1,6 +1,11 @@
+import { motion, AnimatePresence } from 'framer-motion';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { motion } from 'framer-motion';
+import {
+  useMotionValue,
+  useTransform,
+} from 'framer-motion';
+import type { PanInfo } from 'framer-motion';
 import {
   ArrowLeft,
   ArrowRight,
@@ -24,7 +29,7 @@ import {
 import { DestinationImage } from '../components/DestinationImage';
 import { CategoryBadge } from '../components/CategoryBadge';
 import { AttractionPracticalDetails } from '../components/AttractionPracticalDetails';
-import { SwipeTutorial, SWIPE_TUTORIAL_ID } from '../components/SwipeTutorial';
+import { SwipeTutorial } from '../components/SwipeTutorial';
 import { useApp } from '../context/AppContext';
 import { formatDurationMinutes } from '../utils/dates';
 
@@ -235,6 +240,7 @@ export function SwipeDiscoveryPage() {
 
   return (
     <div className="mx-auto max-w-xl px-4 pt-4 sm:px-6 sm:pt-6">
+      <SwipeTutorial onDismiss={() => {}} />
       {/* Header Row */}
       <div className="flex items-center justify-between gap-3">
         <Link
@@ -410,7 +416,7 @@ export function SwipeDiscoveryPage() {
           onClick={() => handleAction('like')}
           disabled={!currentCard || isAnimating}
           aria-label="Save place"
-          className="inline-flex h-15 w-15 items-center justify-center rounded-full border border-sage/25 bg-sage text-white shadow-card transition hover:scale-105 hover:bg-[#31684f] disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex h-15 w-15 items-center justify-center rounded-full border border-sage/25 bg-sage text-white shadow-card transition:hover:scale-105 hover:bg-[#31684f] disabled:cursor-not-allowed disabled:opacity-40"
         >
           <Heart className="h-7 w-7" strokeWidth={2.1} />
         </button>
