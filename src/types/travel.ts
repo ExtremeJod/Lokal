@@ -141,6 +141,8 @@ export interface ItineraryDay {
   };
 }
 
+export type TripStatus = 'planning' | 'finalized' | 'upcoming' | 'in_progress' | 'completed';
+
 export interface SavedItinerary {
   id: string;
   name: string;
@@ -163,7 +165,19 @@ export interface SavedItinerary {
   days: ItineraryDay[];
   createdAt: number;
   updatedAt: number;
+  /** Attraction IDs actually visited during the trip (populated when marked completed) */
+  visitedAttractionIds?: string[];
+  /** Trip lifecycle status */
+  status: TripStatus;
+  /** When the trip was marked as started/in-progress */
+  startedAt?: number;
+  /** When the trip was marked as completed */
+  completedAt?: number;
   isSampleEstimate: boolean;
+}
+
+export interface TutorialDismissalState {
+  dismissedTutorials: string[];
 }
 
 export interface DestinationSession {

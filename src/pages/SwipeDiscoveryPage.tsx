@@ -1,12 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import {
-  AnimatePresence,
-  motion,
-  useMotionValue,
-  useTransform,
-  type PanInfo,
-} from 'framer-motion';
+import { motion } from 'framer-motion';
 import {
   ArrowLeft,
   ArrowRight,
@@ -30,6 +24,7 @@ import {
 import { DestinationImage } from '../components/DestinationImage';
 import { CategoryBadge } from '../components/CategoryBadge';
 import { AttractionPracticalDetails } from '../components/AttractionPracticalDetails';
+import { SwipeTutorial, SWIPE_TUTORIAL_ID } from '../components/SwipeTutorial';
 import { useApp } from '../context/AppContext';
 import { formatDurationMinutes } from '../utils/dates';
 

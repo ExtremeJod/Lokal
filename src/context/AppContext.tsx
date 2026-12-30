@@ -5,6 +5,7 @@ import type {
   ItineraryDay,
   SavedItinerary,
   TripDraft,
+  TutorialDismissalState,
   UserPreferences,
 } from '../types/travel';
 import {
@@ -59,6 +60,11 @@ interface AppContextValue {
   loadItineraryIntoDraft: (itinerary: SavedItinerary) => Promise<void>;
   updatePreferences: (patch: Partial<UserPreferences>) => Promise<void>;
   clearAllData: () => Promise<void>;
+  tutorialDismissalState: TutorialDismissalState;
+  markTripStarted: (id: string) => Promise<void>;
+  markTripCompleted: (id: string) => Promise<void>;
+  dismissTutorial: (tutorialId: string) => void;
+  resetTutorial: (tutorialId: string) => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -79,9 +85,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [activeDestinationId, setActiveDestinationIdState] = useState<string>('');
   const [activeTrip, setActiveTrip] = useState<ActiveTrip>(() => createEmptyActiveTrip());
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [tutorialDismissalState, setTutorialDismissalState] = useState<TutorialDismissalState>({
+    dismissedTutorials: [],
+  });
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
+  }, []);
+
+  // Rehydrate tutorial dismissal state from localStorage
+  useEffect(() => {
+    const raw = uiPrefs.getItem('tutorial_dismissals');
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as TutorialDismissalState;
+        if (Array.isArray(parsed.dismissedTutorials)) {
+          setTutorialDismissalState({ dismissedTutorials: parsed.dismissedTutorials });
+        }
+      } catch {
+        // Ignore malformed state
+      }
+    }
   }, []);
 
   useEffect(() => {
@@ -340,6 +364,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         createdAt: now,
         updatedAt: now,
         isSampleEstimate: true,
+        status: 'finalized',
+        startedAt: undefined,
+        completedAt: undefined,
       };
 
       await lokalStore.saveItinerary(newItinerary);
@@ -601,6 +628,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         createdAt: now,
         updatedAt: now,
         isSampleEstimate: true,
+        status: 'finalized',
+        startedAt: undefined,
+        completedAt: undefined,
       };
 
       await lokalStore.saveItinerary(newItinerary);
@@ -618,6 +648,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         name: sanitizeUserText(itinerary.name, 70) || `${itinerary.destinationName} Trip`,
         accommodation: sanitizeUserText(itinerary.accommodation ?? '', 90),
         updatedAt: Date.now(),
+        ...(itinerary.status === undefined ? { status: 'finalized' } : {}),
       };
       await lokalStore.saveItinerary(updated);
       setItineraries((prev) =>
@@ -638,6 +669,77 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     [showToast],
   );
+
+  /** Mark a saved trip as started (In Progress) */
+  const markTripStarted = useCallback(
+    async (id: string) => {
+      const trip = itineraries.find((i) => i.id === id);
+      if (!trip) return;
+      const updated: SavedItinerary = {
+        ...trip,
+        status: 'in_progress',
+        startedAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      await lokalStore.saveItinerary(updated);
+      setItineraries((prev) =>
+        prev.map((item) => (item.id === id ? updated : item)),
+      );
+      showToast(`Started "${trip.name}"`);
+    },
+    [itineraries, showToast],
+  );
+
+  /** Mark a saved trip as completed */
+  const markTripCompleted = useCallback(
+    async (id: string) => {
+      const trip = itineraries.find((i) => i.id === id);
+      if (!trip) return;
+      // Record all scheduled stops as visited attractions
+      const visitedFromDays = trip.days
+        .flatMap((d) => d.stops.map((s) => s.attractionId));
+      const visitedSet = new Set([...visitedFromDays, ...(trip.visitedAttractionIds ?? [])]);
+      const updated: SavedItinerary = {
+        ...trip,
+        status: 'completed',
+        completedAt: Date.now(),
+        visitedAttractionIds: Array.from(visitedSet),
+        updatedAt: Date.now(),
+      };
+      await lokalStore.saveItinerary(updated);
+      setItineraries((prev) =>
+        prev.map((item) => (item.id === id ? updated : item)),
+      );
+      showToast(`Completed "${trip.name}"`);
+    },
+    [itineraries, showToast],
+  );
+
+  /** Mark tutorial as dismissed */
+  const dismissTutorial = useCallback(
+    (tutorialId: string) => {
+      setTutorialDismissalState((prev) => {
+        if (prev.dismissedTutorials.includes(tutorialId)) return prev;
+        const next: TutorialDismissalState = {
+          dismissedTutorials: [...prev.dismissedTutorials, tutorialId],
+        };
+        uiPrefs.setItem('tutorial_dismissals', JSON.stringify(next));
+        return next;
+      });
+    },
+    [],
+  );
+
+  /** Reset a specific tutorial so it can be shown again */
+  const resetTutorial = useCallback((tutorialId: string) => {
+    setTutorialDismissalState((prev) => {
+      const next: TutorialDismissalState = {
+        dismissedTutorials: prev.dismissedTutorials.filter((t) => t !== tutorialId),
+      };
+      uiPrefs.setItem('tutorial_dismissals', JSON.stringify(next));
+      return next;
+    });
+  }, []);
 
   const loadItineraryIntoDraft = useCallback(
     async (itinerary: SavedItinerary) => {
@@ -712,6 +814,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       defaultPace: 'Balanced',
       defaultTravellers: 2,
     });
+    setTutorialDismissalState({ dismissedTutorials: [] });
+    uiPrefs.removeItem('tutorial_dismissals');
     showToast('Local data cleared');
   }, [showToast]);
 
@@ -751,6 +855,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         loadItineraryIntoDraft,
         updatePreferences,
         clearAllData,
+        tutorialDismissalState,
+        markTripStarted,
+        markTripCompleted,
+        dismissTutorial,
+        resetTutorial,
       }}
     >
       {children}
