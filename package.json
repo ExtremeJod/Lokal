@@ -12,6 +12,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
     "date-fns": "^4.1.0",
     "framer-motion": "^12.4.7",
     "idb": "^8.0.2",
@@ -32,13 +33,13 @@
     "eslint-plugin-react-hooks": "^5.1.0",
     "eslint-plugin-react-refresh": "^0.4.19",
     "globals": "^15.15.0",
-    "jsdom": "^26.0.0",
+    "jsdom": "^31.3.0",
     "tailwindcss": "^4.0.9",
     "typescript": "~5.7.2",
     "typescript-eslint": "^8.24.1",
     "vite": "^6.2.0",
     "vite-plugin-pwa": "^0.21.1",
-    "vitest": "^3.0.6",
+    "vitest": "^5.1.2",
     "workbox-window": "^7.3.0"
   }
 }
