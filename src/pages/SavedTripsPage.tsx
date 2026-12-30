@@ -13,7 +13,9 @@ import {
   Users,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useAuth } from '../context/AuthContext';
 import { formatDateRange } from '../utils/dates';
+import { normalizeTripStatus, TripStatusBadge } from '../components/TripStatusBadge';
 import type { RegionType, SavedItinerary } from '../types/travel';
 
 interface GroupedRegion {
@@ -28,6 +30,7 @@ interface GroupedRegion {
 }
 
 export function SavedTripsPage() {
+  const { isAuthenticated } = useAuth();
   const { itineraries, deleteSavedItinerary, startNewTrip } = useApp();
   const navigate = useNavigate();
   const [collapsedStates, setCollapsedStates] = useState<Record<string, boolean>>({});
@@ -211,42 +214,46 @@ export function SavedTripsPage() {
                                 className="flex flex-col rounded-2xl border border-border/80 bg-surface/60 p-4 transition hover:border-teal/40 hover:bg-white"
                               >
                                 <div className="flex items-start justify-between gap-2">
-                                  <Link
-                                    to={`/saved-trips/${trip.id}`}
-                                    className="text-base font-semibold text-ink hover:text-teal"
-                                  >
-                                    {trip.name}
-                                  </Link>
-                                  {confirmDeleteId === trip.id ? (
-                                    <div className="flex items-center gap-1.5">
-                                      <button
-                                        type="button"
-                                        onClick={async () => {
-                                          await deleteSavedItinerary(trip.id);
-                                          setConfirmDeleteId(null);
-                                        }}
-                                        className="rounded-full bg-terracotta px-2.5 py-1 text-[11px] font-semibold text-white"
-                                      >
-                                        Delete
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setConfirmDeleteId(null)}
-                                        className="rounded-full border border-border bg-white px-2.5 py-1 text-[11px] text-ink-muted"
-                                      >
-                                        Keep
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      aria-label={`Delete ${trip.name}`}
-                                      onClick={() => setConfirmDeleteId(trip.id)}
-                                      className="rounded-full p-1 text-ink-soft hover:bg-terracotta-soft hover:text-terracotta"
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <Link
+                                      to={`/saved-trips/${trip.id}`}
+                                      className="text-base font-semibold text-ink hover:text-teal"
                                     >
-                                      <Trash2 className="h-4 w-4" />
-                                    </button>
-                                  )}
+                                      {trip.name}
+                                    </Link>
+                                    <TripStatusBadge status={trip.status} />
+                                  </div>
+                                  {(!isAuthenticated || normalizeTripStatus(trip.status) === 'upcoming') &&
+                                    (confirmDeleteId === trip.id ? (
+                                      <div className="flex items-center gap-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={async () => {
+                                            await deleteSavedItinerary(trip.id);
+                                            setConfirmDeleteId(null);
+                                          }}
+                                          className="rounded-full bg-terracotta px-2.5 py-1 text-[11px] font-semibold text-white"
+                                        >
+                                          Delete
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setConfirmDeleteId(null)}
+                                          className="rounded-full border border-border bg-white px-2.5 py-1 text-[11px] text-ink-muted"
+                                        >
+                                          Keep
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        aria-label={`Delete ${trip.name}`}
+                                        onClick={() => setConfirmDeleteId(trip.id)}
+                                        className="rounded-full p-1 text-ink-soft hover:bg-terracotta-soft hover:text-terracotta"
+                                      >
+                                        <Trash2 className="h-4 w-4" />
+                                      </button>
+                                    ))}
                                 </div>
 
                                 <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted">

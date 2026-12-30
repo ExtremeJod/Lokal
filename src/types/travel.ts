@@ -141,7 +141,21 @@ export interface ItineraryDay {
   };
 }
 
-export type TripStatus = 'planning' | 'finalized' | 'upcoming' | 'in_progress' | 'completed';
+export type TripStatus =
+  | 'planning'
+  | 'finalized'
+  | 'upcoming'
+  | 'in_progress'
+  | 'ongoing'
+  | 'completed'
+  | 'cancelled';
+
+export interface TripLocationProgress {
+  locationId: string;
+  attractionId?: string | null;
+  status: 'pending' | 'visited';
+  visitedAt?: number;
+}
 
 export interface SavedItinerary {
   id: string;
@@ -165,14 +179,33 @@ export interface SavedItinerary {
   days: ItineraryDay[];
   createdAt: number;
   updatedAt: number;
-  /** Attraction IDs actually visited during the trip (populated when marked completed) */
+  /** Attraction IDs actually visited during the trip */
   visitedAttractionIds?: string[];
+  /** Cloud per-location progress keyed by stop ID (or attractionId for unscheduled) */
+  locationProgress?: Record<string, TripLocationProgress>;
   /** Trip lifecycle status */
   status: TripStatus;
-  /** When the trip was marked as started/in-progress */
+  /** When the trip was marked as started/ongoing */
   startedAt?: number;
   /** When the trip was marked as completed */
   completedAt?: number;
+  /** When the trip was marked as cancelled */
+  cancelledAt?: number;
+  /** Optional cancellation reason */
+  cancellationReason?: string;
+  /** Optional trip review (JSON object) */
+  tripReview?: {
+    rating?: 1 | 2 | 3 | 4 | 5;
+    summary?: string;
+    highlights?: string[];
+    wouldRevisit?: boolean;
+    tipsForOthers?: string;
+    submittedAt?: string;
+  };
+  /** Where this record originates */
+  source?: 'local' | 'cloud';
+  /** Original IndexedDB ID if imported into cloud */
+  legacyId?: string;
   isSampleEstimate: boolean;
 }
 

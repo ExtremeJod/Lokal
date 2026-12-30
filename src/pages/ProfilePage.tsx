@@ -1,247 +1,765 @@
-import { useRef, useState } from 'react';
-import { Camera, Mail, MapPin, Compass, Check, User as UserIcon } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  AlertCircle,
+  ArrowRight,
+  CalendarDays,
+  Check,
+  CheckCircle2,
+  CloudUpload,
+  Compass,
+  LogOut,
+  Mail,
+  MapPin,
+  Phone,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  User as UserIcon,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { useApp } from '../context/AppContext';
-import type { TravelPace } from '../types/travel';
+import { migrationManifest } from '../services/migrationManifest';
+import type { GuestImportItemResult } from '../services/cloudTrips';
+import type { GroupPreference, PreferredBudget } from '../types/database';
+import type { TransportMode, TravelPace } from '../types/travel';
+import { formatDateRange } from '../utils/dates';
+import {
+  normalizeTripStatus,
+  TripStatusBadge,
+  type NormalizedTripStatus,
+} from '../components/TripStatusBadge';
+
+type TripTab = 'all' | NormalizedTripStatus;
+
+const TRANSPORT_OPTIONS: TransportMode[] = [
+  'Car',
+  'Bike',
+  'Public Transport',
+  'Walking',
+  'Cab / Private Car',
+  'Auto-rickshaw & Walking',
+  'Self-drive / Scooter',
+  'Public Transit',
+  'Other',
+];
+
+const BUDGET_OPTIONS: { value: PreferredBudget; label: string }[] = [
+  { value: 'budget', label: 'Budget' },
+  { value: 'moderate', label: 'Moderate' },
+  { value: 'comfort', label: 'Comfort' },
+  { value: 'luxury', label: 'Luxury' },
+];
+
+const GROUP_OPTIONS: { value: GroupPreference; label: string }[] = [
+  { value: 'solo', label: 'Solo' },
+  { value: 'couple', label: 'Couple' },
+  { value: 'family', label: 'Family' },
+  { value: 'friends', label: 'Friends' },
+  { value: 'group', label: 'Group' },
+];
 
 export function ProfilePage() {
-  const { preferences, updatePreferences, itineraries, showToast } = useApp();
   const navigate = useNavigate();
+  const {
+    user,
+    profile,
+    travelPreferences,
+    isAuthenticated,
+    isLoading: authLoading,
+    profileLoading,
+    profileError,
+    logout,
+    refreshProfile,
+    updateProfile,
+    updateTravelPreferences,
+  } = useAuth();
+  const {
+    itineraries,
+    guestItineraries,
+    cloudSyncLoading,
+    cloudSyncError,
+    refreshCloudTrips,
+    importGuestTrips,
+    removeImportedGuestTripsLocally,
+    showToast,
+  } = useApp();
 
-  const [displayName, setDisplayName] = useState(preferences.displayName);
-  const [email, setEmail] = useState(preferences.email ?? '');
-  const [homeAddress, setHomeAddress] = useState(preferences.homeAddress ?? '');
-  const [homeCity, setHomeCity] = useState(preferences.homeCity);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  // Profile form state
+  const [fullName, setFullName] = useState('');
+  const [username, setUsername] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState('');
+  const [homeCity, setHomeCity] = useState('');
+  const [homeAddress, setHomeAddress] = useState('');
+  const [bio, setBio] = useState('');
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileSaveError, setProfileSaveError] = useState<string | null>(null);
 
-  const initials = (displayName || 'T')
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? '')
-    .join('');
+  // Travel preferences form state
+  const [preferredTransport, setPreferredTransport] = useState<TransportMode | ''>('');
+  const [travelStyle, setTravelStyle] = useState('');
+  const [preferredBudget, setPreferredBudget] = useState<PreferredBudget | ''>('');
+  const [groupPreference, setGroupPreference] = useState<GroupPreference | ''>('');
+  const [defaultPace, setDefaultPace] = useState<TravelPace>('Balanced');
+  const [defaultTravellers, setDefaultTravellers] = useState<number>(2);
+  const [interestsText, setInterestsText] = useState('');
+  const [preferredDestText, setPreferredDestText] = useState('');
+  const [savingPrefs, setSavingPrefs] = useState(false);
+  const [prefsSaveError, setPrefsSaveError] = useState<string | null>(null);
 
-  const handleSaveProfile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await updatePreferences({
-      displayName,
-      email,
-      homeAddress,
-      homeCity,
-    });
-    showToast('Profile saved');
-  };
+  // Trips dashboard tab
+  const [activeTab, setActiveTab] = useState<TripTab>('all');
 
-  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('image/') || file.size > 1024 * 1024 * 2) {
-      showToast('Please choose an image under 2 MB');
+  // Guest migration UI state
+  const [selectedGuestIds, setSelectedGuestIds] = useState<string[]>([]);
+  const [importingGuest, setImportingGuest] = useState(false);
+  const [importResults, setImportResults] = useState<GuestImportItemResult[]>([]);
+  const [clearingLocal, setClearingLocal] = useState(false);
+
+  // Hydrate profile form from live Supabase profile
+  useEffect(() => {
+    if (!profile) return;
+    setFullName(profile.full_name ?? '');
+    setUsername(profile.username ?? '');
+    setPhoneNumber(profile.phone_number ?? '');
+    setHomeCity(profile.home_city ?? '');
+    setHomeAddress(profile.home_address ?? '');
+    setBio(profile.bio ?? '');
+  }, [profile]);
+
+  // Hydrate travel preferences form from live Supabase travel_preferences
+  useEffect(() => {
+    if (!travelPreferences) return;
+    setPreferredTransport(travelPreferences.preferred_transport ?? '');
+    setTravelStyle(travelPreferences.travel_style ?? '');
+    setPreferredBudget(travelPreferences.preferred_budget ?? '');
+    setGroupPreference(travelPreferences.group_preference ?? '');
+    setDefaultPace(travelPreferences.default_pace ?? 'Balanced');
+    setDefaultTravellers(travelPreferences.default_travellers ?? 2);
+    setInterestsText((travelPreferences.interests ?? []).join(', '));
+    setPreferredDestText((travelPreferences.preferred_destinations ?? []).join(', '));
+  }, [travelPreferences]);
+
+  // Identify which guest trips are already verified in cloud vs pending import
+  const verifiedLegacyIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const cloudTrip of itineraries) {
+      if (cloudTrip.legacyId) set.add(cloudTrip.legacyId);
+    }
+    if (user) {
+      for (const g of guestItineraries) {
+        if (migrationManifest.getEntry(user.id, g.id)?.verifiedTripId) {
+          set.add(g.id);
+        }
+      }
+    }
+    return set;
+  }, [itineraries, guestItineraries, user]);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setSelectedGuestIds([]);
+      setImportResults([]);
       return;
     }
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const result = typeof reader.result === 'string' ? reader.result : '';
-      if (result.startsWith('data:image/')) {
-        await updatePreferences({ avatarDataUrl: result });
-        showToast('Profile picture updated');
-      }
-    };
-    reader.readAsDataURL(file);
-  };
+    const unimported = guestItineraries
+      .filter((g) => !verifiedLegacyIds.has(g.id))
+      .map((g) => g.id);
+    setSelectedGuestIds(unimported);
+  }, [isAuthenticated, guestItineraries, verifiedLegacyIds]);
 
-  return (
-    <div className="mx-auto max-w-4xl px-4 pt-6 sm:px-6 sm:pt-10 lg:px-8">
-      <h1 className="font-serif text-3xl font-medium tracking-[-0.02em] text-ink sm:text-4xl">
-        Profile
-      </h1>
-      <p className="mt-1 text-sm text-ink-muted">
-        Your personal travel details and trip style preferences.
-      </p>
+  const tripCounts = useMemo(() => {
+    const counts = { total: itineraries.length, upcoming: 0, ongoing: 0, completed: 0, cancelled: 0 };
+    for (const t of itineraries) {
+      const s = normalizeTripStatus(t.status);
+      counts[s] += 1;
+    }
+    return counts;
+  }, [itineraries]);
 
-      {/* Customer Profile Summary Card */}
-      <section className="mt-6 flex flex-col items-start justify-between gap-5 rounded-3xl border border-border/80 bg-white p-5 shadow-card sm:flex-row sm:items-center sm:p-7">
-        <div className="flex items-center gap-4">
-          <div className="relative">
-            {preferences.avatarDataUrl ? (
-              <img
-                src={preferences.avatarDataUrl}
-                alt={preferences.displayName}
-                className="h-18 w-18 rounded-full border border-border object-cover"
-              />
-            ) : (
-              <div
-                aria-hidden="true"
-                className="flex h-18 w-18 items-center justify-center rounded-full bg-teal-soft text-xl font-semibold text-teal"
-              >
-                {initials || 'T'}
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              aria-label="Change profile picture"
-              className="absolute -right-1 -bottom-1 inline-flex h-7 w-7 items-center justify-center rounded-full border border-border bg-white text-ink shadow-sm hover:bg-surface-warm"
-            >
-              <Camera className="h-3.5 w-3.5" />
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              onChange={handleAvatarUpload}
-              className="hidden"
-            />
-          </div>
+  const filteredTrips = useMemo(() => {
+    if (activeTab === 'all') return itineraries;
+    return itineraries.filter((t) => normalizeTripStatus(t.status) === activeTab);
+  }, [itineraries, activeTab]);
 
-          <div>
-            <h2 className="text-xl font-semibold text-ink">{preferences.displayName}</h2>
-            <p className="mt-0.5 inline-flex items-center gap-1.5 text-xs text-ink-muted">
-              <Mail className="h-3.5 w-3.5 text-sky" />
-              {preferences.email ? preferences.email : 'No email added'}
-            </p>
-            {preferences.homeAddress && (
-              <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-ink-muted">
-                <MapPin className="h-3.5 w-3.5 text-teal" />
-                {preferences.homeAddress}
-              </p>
-            )}
-          </div>
+  // 1. Auth restoration loading state
+  if (authLoading) {
+    return (
+      <div className="mx-auto flex min-h-[60dvh] max-w-xl items-center justify-center px-4">
+        <div className="flex items-center gap-3 rounded-2xl border border-border/80 bg-white px-6 py-4 shadow-card">
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-teal/30 border-t-teal" />
+          <span className="text-sm text-ink-muted">Restoring your session...</span>
         </div>
+      </div>
+    );
+  }
 
-        <div className="flex items-center gap-3 rounded-2xl bg-surface px-5 py-3.5">
-          <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-teal-soft text-teal">
-            <Compass className="h-5 w-5" />
+  // 2. Strictly Logged-out Profile View (no personal data, trips, history, or preferences)
+  if (!isAuthenticated || !user) {
+    return (
+      <div className="mx-auto flex min-h-[calc(100dvh-10rem)] max-w-xl flex-col justify-center px-4 py-12 sm:px-6">
+        <div className="rounded-[28px] border border-border/80 bg-white p-7 text-center shadow-card sm:p-10">
+          <span className="mx-auto inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-teal-soft text-teal">
+            <Compass className="h-7 w-7" />
           </span>
-          <div>
-            <p className="text-xs text-ink-soft">Trips covered</p>
-            <p className="text-2xl font-semibold text-ink tabular-nums">{itineraries.length}</p>
-          </div>
-        </div>
-      </section>
-
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        {/* Editable Personal Information */}
-        <form
-          onSubmit={handleSaveProfile}
-          className="rounded-3xl border border-border/80 bg-white p-5 shadow-card sm:p-6"
-        >
-          <h2 className="text-base font-semibold text-ink">Personal details</h2>
-          <div className="mt-4 space-y-4">
-            <div>
-              <label htmlFor="pref-name" className="block text-xs font-medium text-ink-muted">
-                Name
-              </label>
-              <input
-                id="pref-name"
-                type="text"
-                maxLength={40}
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                className="mt-1.5 h-11 w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-ink focus:border-teal focus:bg-white focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="pref-email" className="block text-xs font-medium text-ink-muted">
-                Email address
-              </label>
-              <input
-                id="pref-email"
-                type="email"
-                maxLength={80}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                className="mt-1.5 h-11 w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-ink placeholder:text-ink-soft focus:border-teal focus:bg-white focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="pref-address" className="block text-xs font-medium text-ink-muted">
-                Home address (optional)
-              </label>
-              <input
-                id="pref-address"
-                type="text"
-                maxLength={120}
-                value={homeAddress}
-                onChange={(e) => setHomeAddress(e.target.value)}
-                placeholder="Shown only if you add one"
-                className="mt-1.5 h-11 w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-ink placeholder:text-ink-soft focus:border-teal focus:bg-white focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="pref-city" className="block text-xs font-medium text-ink-muted">
-                Home city
-              </label>
-              <input
-                id="pref-city"
-                type="text"
-                maxLength={50}
-                value={homeCity}
-                onChange={(e) => setHomeCity(e.target.value)}
-                className="mt-1.5 h-11 w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-ink focus:border-teal focus:bg-white focus:outline-none"
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="inline-flex items-center gap-2 rounded-full bg-teal px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-hover"
-            >
-              <Check className="h-4 w-4" />
-              Save profile
-            </button>
-          </div>
-        </form>
-
-        {/* Login / Signup section */}
-        <section className="rounded-3xl border border-border/80 bg-white p-5 shadow-card">
-          <h2 className="text-base font-semibold text-ink">Need an account?</h2>
-          <p className="mt-1 text-xs text-ink-muted">
-            Sign in to unlock features like saving trips, building itineraries, and managing preferences.
+          <h1 className="mt-5 font-serif text-3xl font-medium tracking-[-0.02em] text-ink sm:text-4xl">
+            Your travel journey starts here.
+          </h1>
+          <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-ink-muted">
+            Sign in or create an account to save your trips securely, manage your travel
+            preferences, and track your journeys from start to completion.
           </p>
-          <div className="mt-4 space-y-3 flex flex-col lg:flex-row gap-3">
+          <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
             <button
               type="button"
               onClick={() => navigate('/login')}
-              className="inline-flex items-center gap-2 rounded-full bg-teal px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-hover flex-1"
+              className="inline-flex items-center justify-center gap-2 rounded-full bg-teal px-7 py-3 text-sm font-semibold text-white transition hover:bg-teal-hover"
             >
-              <Mail className="h-4 w-4" /> Sign in
+              <Mail className="h-4 w-4" />
+              Login
             </button>
             <button
               type="button"
               onClick={() => navigate('/signup')}
-              className="inline-flex items-center gap-2 rounded-full border border-border bg-white px-5 py-2.5 text-sm font-medium text-ink transition hover:bg-surface-warm flex-1"
+              className="inline-flex items-center justify-center gap-2 rounded-full border border-border bg-white px-7 py-3 text-sm font-semibold text-ink transition hover:bg-surface-warm"
             >
               <UserIcon className="h-4 w-4" />
-              Create account
+              Create Account
             </button>
           </div>
-        </section>
+        </div>
+      </div>
+    );
+  }
 
-        {/* Travel Preferences (retained) */}
-        <section className="rounded-3xl border border-border/80 bg-white p-5 shadow-card sm:p-6">
+  // 3. Authenticated Personal Profile Dashboard
+  const displayName = profile?.full_name || profile?.username || user.email || 'Traveler';
+  const initials = displayName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? '')
+    .join('');
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanUsername = username.trim();
+    if (!/^[a-zA-Z0-9_]{3,30}$/.test(cleanUsername)) {
+      setProfileSaveError('Username must be 3–30 letters, numbers, or underscores.');
+      return;
+    }
+    setSavingProfile(true);
+    setProfileSaveError(null);
+    const res = await updateProfile({
+      full_name: fullName.trim().slice(0, 100),
+      username: cleanUsername,
+      phone_number: phoneNumber.trim() ? phoneNumber.trim().slice(0, 25) : null,
+      home_city: homeCity.trim() ? homeCity.trim().slice(0, 80) : null,
+      home_address: homeAddress.trim() ? homeAddress.trim().slice(0, 200) : null,
+      bio: bio.trim().slice(0, 500),
+    });
+    setSavingProfile(false);
+    if (res.error) {
+      setProfileSaveError(res.error);
+      return;
+    }
+    showToast('Profile updated');
+  };
+
+  const handleSavePreferences = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingPrefs(true);
+    setPrefsSaveError(null);
+    const interests = interestsText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const preferredDestinations = preferredDestText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const res = await updateTravelPreferences({
+      preferred_transport: preferredTransport || null,
+      travel_style: travelStyle.trim() ? travelStyle.trim().slice(0, 60) : null,
+      preferred_budget: preferredBudget || null,
+      group_preference: groupPreference || null,
+      default_pace: defaultPace,
+      default_travellers: defaultTravellers,
+      interests,
+      preferred_destinations: preferredDestinations,
+    });
+    setSavingPrefs(false);
+    if (res.error) {
+      setPrefsSaveError(res.error);
+      return;
+    }
+    showToast('Travel preferences saved');
+  };
+
+  const handleLogout = async () => {
+    const res = await logout();
+    if (res.error) {
+      showToast(res.error);
+      return;
+    }
+    showToast('Signed out');
+    navigate('/profile', { replace: true });
+  };
+
+  const handleImportSelected = async () => {
+    if (selectedGuestIds.length === 0) return;
+    setImportingGuest(true);
+    const results = await importGuestTrips(selectedGuestIds);
+    setImportResults(results);
+    setImportingGuest(false);
+  };
+
+  const handleClearVerifiedLocal = async () => {
+    const verifiedPresent = guestItineraries
+      .filter((g) => verifiedLegacyIds.has(g.id))
+      .map((g) => g.id);
+    if (verifiedPresent.length === 0) return;
+    setClearingLocal(true);
+    await removeImportedGuestTripsLocally(verifiedPresent);
+    setClearingLocal(false);
+  };
+
+  const verifiedLocalCount = guestItineraries.filter((g) => verifiedLegacyIds.has(g.id)).length;
+
+  return (
+    <div className="mx-auto max-w-5xl px-4 pt-6 sm:px-6 sm:pt-10 lg:px-8">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-serif text-3xl font-medium tracking-[-0.02em] text-ink sm:text-4xl">
+            Profile
+          </h1>
+          <p className="mt-1 text-sm text-ink-muted">
+            Manage your personal account, travel preferences, and synced trips.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="inline-flex items-center gap-2 rounded-full border border-border bg-white px-4 py-2 text-xs font-semibold text-ink transition hover:border-terracotta/40 hover:bg-terracotta-soft hover:text-terracotta"
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          Sign out
+        </button>
+      </div>
+
+      {profileError && (
+        <div
+          role="alert"
+          className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700"
+        >
+          <span className="inline-flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            {profileError}
+          </span>
+          <button
+            type="button"
+            onClick={() => void refreshProfile()}
+            className="inline-flex items-center gap-1 font-semibold underline"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Retry
+          </button>
+        </div>
+      )}
+
+      {/* Account Header Summary */}
+      <section className="mt-6 flex flex-col justify-between gap-5 rounded-3xl border border-border/80 bg-white p-5 shadow-card sm:flex-row sm:items-center sm:p-7">
+        <div className="flex items-center gap-4">
+          {profile?.avatar_url ? (
+            <img
+              src={profile.avatar_url}
+              alt={displayName}
+              className="h-16 w-16 rounded-full border border-border object-cover"
+            />
+          ) : (
+            <div
+              aria-hidden="true"
+              className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-teal-soft text-xl font-semibold text-teal"
+            >
+              {initials || 'T'}
+            </div>
+          )}
+
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="truncate text-xl font-semibold text-ink">{displayName}</h2>
+              {profile?.username && (
+                <span className="rounded-full bg-surface-warm px-2.5 py-0.5 text-xs font-medium text-ink-muted">
+                  @{profile.username}
+                </span>
+              )}
+            </div>
+            <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-ink-muted">
+              <Mail className="h-3.5 w-3.5 text-sky" />
+              {user.email}
+            </p>
+            <p className="mt-1 inline-flex items-center gap-1.5 font-mono text-[11px] text-ink-soft">
+              <ShieldCheck className="h-3.5 w-3.5 text-teal" />
+              ID: {user.id}
+            </p>
+            {(profile?.home_city || profile?.phone_number) && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-ink-muted">
+                {profile.home_city && (
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="h-3.5 w-3.5 text-teal" />
+                    {profile.home_city}
+                  </span>
+                )}
+                {profile.phone_number && (
+                  <span className="inline-flex items-center gap-1">
+                    <Phone className="h-3.5 w-3.5 text-sky" />
+                    {profile.phone_number}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+          {[
+            { label: 'Total', value: tripCounts.total },
+            { label: 'Upcoming', value: tripCounts.upcoming },
+            { label: 'Ongoing', value: tripCounts.ongoing },
+            { label: 'Completed', value: tripCounts.completed },
+            { label: 'Cancelled', value: tripCounts.cancelled },
+          ].map((stat) => (
+            <div
+              key={stat.label}
+              className="rounded-2xl bg-surface px-3.5 py-2.5 text-center"
+            >
+              <p className="text-[11px] text-ink-soft">{stat.label}</p>
+              <p className="mt-0.5 text-lg font-semibold text-ink tabular-nums">{stat.value}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Explicit Guest-to-Authenticated Data Migration Panel */}
+      {guestItineraries.length > 0 && (
+        <section className="mt-6 rounded-3xl border border-teal/30 bg-teal-soft/35 p-5 shadow-card sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="inline-flex items-center gap-2 text-base font-semibold text-ink">
+                <CloudUpload className="h-4.5 w-4.5 text-teal" />
+                Local guest trips found on this device ({guestItineraries.length})
+              </h2>
+              <p className="mt-1 text-xs text-ink-muted">
+                Guest trips are never silently assigned or deleted. Select the trips you want to
+                import into your account — local copies stay intact until verified.
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-4 space-y-2">
+            {guestItineraries.map((trip) => {
+              const isVerified = verifiedLegacyIds.has(trip.id);
+              const checked = selectedGuestIds.includes(trip.id);
+              const lastResult = importResults.find((r) => r.legacyId === trip.id);
+              return (
+                <label
+                  key={trip.id}
+                  className="flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/80 bg-white px-4 py-3 text-sm"
+                >
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => {
+                        setSelectedGuestIds((prev) =>
+                          e.target.checked
+                            ? [...prev, trip.id]
+                            : prev.filter((id) => id !== trip.id),
+                        );
+                      }}
+                      className="h-4 w-4 accent-teal"
+                    />
+                    <div>
+                      <p className="font-medium text-ink">{trip.name}</p>
+                      <p className="text-xs text-ink-muted">
+                        {trip.destinationName} • {formatDateRange(trip.arrivalDate, trip.departureDate)} •{' '}
+                        {trip.days.length} day(s)
+                      </p>
+                      {lastResult?.status === 'failed' && (
+                        <p className="mt-1 text-xs text-red-600">{lastResult.error}</p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {isVerified ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Verified in cloud
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-surface-warm px-2.5 py-0.5 text-[11px] font-medium text-ink-muted">
+                        Local only
+                      </span>
+                    )}
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={importingGuest || selectedGuestIds.length === 0}
+              onClick={handleImportSelected}
+              className="inline-flex items-center gap-2 rounded-full bg-teal px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-teal-hover disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <CloudUpload className="h-3.5 w-3.5" />
+              {importingGuest
+                ? 'Importing & verifying...'
+                : `Import selected (${selectedGuestIds.length})`}
+            </button>
+
+            {verifiedLocalCount > 0 && (
+              <button
+                type="button"
+                disabled={clearingLocal}
+                onClick={handleClearVerifiedLocal}
+                className="inline-flex items-center gap-1.5 rounded-full border border-border bg-white px-4 py-2.5 text-xs font-medium text-ink-muted transition hover:bg-surface-warm hover:text-ink disabled:opacity-60"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Clear verified local copies ({verifiedLocalCount})
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Personal Information & Travel Preferences Forms */}
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <form
+          onSubmit={handleSaveProfile}
+          className="rounded-3xl border border-border/80 bg-white p-5 shadow-card sm:p-6"
+        >
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold text-ink">Personal Information</h2>
+            {profileLoading && <span className="text-xs text-ink-soft">Loading...</span>}
+          </div>
+
+          <div className="mt-4 space-y-3.5">
+            <div>
+              <label htmlFor="prof-fullname" className="block text-xs font-medium text-ink-muted">
+                Full name
+              </label>
+              <input
+                id="prof-fullname"
+                type="text"
+                maxLength={100}
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                className="mt-1 h-10 w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-ink focus:border-teal focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="prof-username" className="block text-xs font-medium text-ink-muted">
+                Username
+              </label>
+              <input
+                id="prof-username"
+                type="text"
+                maxLength={30}
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                className="mt-1 h-10 w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-ink focus:border-teal focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="prof-phone" className="block text-xs font-medium text-ink-muted">
+                  Phone number
+                </label>
+                <input
+                  id="prof-phone"
+                  type="tel"
+                  maxLength={25}
+                  value={phoneNumber}
+                  onChange={(e) => setPhoneNumber(e.target.value)}
+                  placeholder="+91 ..."
+                  className="mt-1 h-10 w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-ink placeholder:text-ink-soft focus:border-teal focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="prof-city" className="block text-xs font-medium text-ink-muted">
+                  Home city
+                </label>
+                <input
+                  id="prof-city"
+                  type="text"
+                  maxLength={80}
+                  value={homeCity}
+                  onChange={(e) => setHomeCity(e.target.value)}
+                  placeholder="Delhi NCR"
+                  className="mt-1 h-10 w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-ink placeholder:text-ink-soft focus:border-teal focus:bg-white focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="prof-address" className="block text-xs font-medium text-ink-muted">
+                Home address (optional)
+              </label>
+              <input
+                id="prof-address"
+                type="text"
+                maxLength={200}
+                value={homeAddress}
+                onChange={(e) => setHomeAddress(e.target.value)}
+                className="mt-1 h-10 w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-ink focus:border-teal focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="prof-bio" className="block text-xs font-medium text-ink-muted">
+                Bio
+              </label>
+              <textarea
+                id="prof-bio"
+                rows={3}
+                maxLength={500}
+                value={bio}
+                onChange={(e) => setBio(e.target.value)}
+                placeholder="Tell us what kind of journeys you enjoy..."
+                className="mt-1 w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-soft focus:border-teal focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            {profileSaveError && (
+              <p role="alert" className="text-xs text-red-600">
+                {profileSaveError}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={savingProfile}
+              className="inline-flex items-center gap-2 rounded-full bg-teal px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-hover disabled:opacity-60"
+            >
+              <Check className="h-4 w-4" />
+              {savingProfile ? 'Saving...' : 'Save profile'}
+            </button>
+          </div>
+        </form>
+
+        <form
+          onSubmit={handleSavePreferences}
+          className="rounded-3xl border border-border/80 bg-white p-5 shadow-card sm:p-6"
+        >
           <h2 className="text-base font-semibold text-ink">Travel Preferences</h2>
           <p className="mt-1 text-xs text-ink-muted">
-            Used as defaults when you start planning a new trip.
+            Synced across sessions and used as defaults when planning new trips.
           </p>
 
-          <div className="mt-5 space-y-5">
+          <div className="mt-4 space-y-3.5">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="pref-transport"
+                  className="block text-xs font-medium text-ink-muted"
+                >
+                  Preferred transport
+                </label>
+                <select
+                  id="pref-transport"
+                  value={preferredTransport}
+                  onChange={(e) => setPreferredTransport(e.target.value as TransportMode | '')}
+                  className="mt-1 h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm text-ink focus:border-teal focus:bg-white focus:outline-none"
+                >
+                  <option value="">Not set</option>
+                  {TRANSPORT_OPTIONS.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="pref-budget" className="block text-xs font-medium text-ink-muted">
+                  Preferred budget
+                </label>
+                <select
+                  id="pref-budget"
+                  value={preferredBudget}
+                  onChange={(e) => setPreferredBudget(e.target.value as PreferredBudget | '')}
+                  className="mt-1 h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm text-ink focus:border-teal focus:bg-white focus:outline-none"
+                >
+                  <option value="">Not set</option>
+                  {BUDGET_OPTIONS.map((b) => (
+                    <option key={b.value} value={b.value}>
+                      {b.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="pref-group" className="block text-xs font-medium text-ink-muted">
+                  Group preference
+                </label>
+                <select
+                  id="pref-group"
+                  value={groupPreference}
+                  onChange={(e) => setGroupPreference(e.target.value as GroupPreference | '')}
+                  className="mt-1 h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm text-ink focus:border-teal focus:bg-white focus:outline-none"
+                >
+                  <option value="">Not set</option>
+                  {GROUP_OPTIONS.map((g) => (
+                    <option key={g.value} value={g.value}>
+                      {g.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="pref-travellers"
+                  className="block text-xs font-medium text-ink-muted"
+                >
+                  Default travellers
+                </label>
+                <select
+                  id="pref-travellers"
+                  value={defaultTravellers}
+                  onChange={(e) => setDefaultTravellers(Number(e.target.value))}
+                  className="mt-1 h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm text-ink focus:border-teal focus:bg-white focus:outline-none"
+                >
+                  {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => (
+                    <option key={n} value={n}>
+                      {n} {n === 1 ? 'traveller' : 'travellers'}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
             <div>
               <span className="block text-xs font-medium text-ink-muted">Default travel pace</span>
-              <div className="mt-2 grid grid-cols-3 gap-2">
+              <div className="mt-1.5 grid grid-cols-3 gap-2">
                 {(['Relaxed', 'Balanced', 'Packed'] as TravelPace[]).map((pace) => (
                   <button
                     key={pace}
                     type="button"
-                    onClick={() => {
-                      updatePreferences({ defaultPace: pace });
-                      showToast(`Default pace: ${pace}`);
-                    }}
-                    className={`rounded-xl border py-2.5 text-xs font-medium transition ${
-                      preferences.defaultPace === pace
+                    onClick={() => setDefaultPace(pace)}
+                    className={`rounded-xl border py-2 text-xs font-medium transition ${
+                      defaultPace === pace
                         ? 'border-teal bg-teal-soft text-teal'
                         : 'border-border bg-surface text-ink-muted hover:text-ink'
                     }`}
@@ -253,31 +771,200 @@ export function ProfilePage() {
             </div>
 
             <div>
-              <label
-                htmlFor="pref-travellers"
-                className="block text-xs font-medium text-ink-muted"
-              >
-                Default travellers
+              <label htmlFor="pref-style" className="block text-xs font-medium text-ink-muted">
+                Travel style
               </label>
-              <select
-                id="pref-travellers"
-                value={preferences.defaultTravellers}
-                onChange={(e) => {
-                  updatePreferences({ defaultTravellers: Number(e.target.value) });
-                  showToast('Default travellers updated');
-                }}
-                className="mt-2 h-11 w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-ink focus:border-teal focus:bg-white focus:outline-none"
-              >
-                {[1, 2, 3, 4, 5, 6].map((n) => (
-                  <option key={n} value={n}>
-                    {n} {n === 1 ? 'traveller' : 'travellers'}
-                  </option>
-                ))}
-              </select>
+              <input
+                id="pref-style"
+                type="text"
+                maxLength={60}
+                value={travelStyle}
+                onChange={(e) => setTravelStyle(e.target.value)}
+                placeholder="Slow heritage & local cuisine"
+                className="mt-1 h-10 w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-ink placeholder:text-ink-soft focus:border-teal focus:bg-white focus:outline-none"
+              />
             </div>
+
+            <div>
+              <label htmlFor="pref-interests" className="block text-xs font-medium text-ink-muted">
+                Interests (comma separated)
+              </label>
+              <input
+                id="pref-interests"
+                type="text"
+                value={interestsText}
+                onChange={(e) => setInterestsText(e.target.value)}
+                placeholder="Historical, Nature, Food, Hidden Gems"
+                className="mt-1 h-10 w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-ink placeholder:text-ink-soft focus:border-teal focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="pref-dests" className="block text-xs font-medium text-ink-muted">
+                Preferred destinations (comma separated)
+              </label>
+              <input
+                id="pref-dests"
+                type="text"
+                value={preferredDestText}
+                onChange={(e) => setPreferredDestText(e.target.value)}
+                placeholder="Udaipur, Manali, Goa"
+                className="mt-1 h-10 w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-ink placeholder:text-ink-soft focus:border-teal focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            {prefsSaveError && (
+              <p role="alert" className="text-xs text-red-600">
+                {prefsSaveError}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={savingPrefs}
+              className="inline-flex items-center gap-2 rounded-full bg-teal px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-hover disabled:opacity-60"
+            >
+              <Check className="h-4 w-4" />
+              {savingPrefs ? 'Saving...' : 'Save preferences'}
+            </button>
           </div>
-        </section>
+        </form>
       </div>
+
+      {/* Synced Trips & Travel History Dashboard */}
+      <section className="mt-8 rounded-3xl border border-border/80 bg-white p-5 shadow-card sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-ink">My Trips & Travel History</h2>
+            <p className="text-xs text-ink-muted">
+              Open any trip to start, track visited stops, complete, or cancel directly from its
+              itinerary.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void refreshCloudTrips()}
+            disabled={cloudSyncLoading}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 py-1.5 text-xs font-medium text-ink-muted hover:text-ink disabled:opacity-60"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${cloudSyncLoading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
+
+        <div className="mt-4 flex flex-wrap gap-2">
+          {(
+            [
+              { id: 'all', label: `All (${tripCounts.total})` },
+              { id: 'upcoming', label: `Upcoming (${tripCounts.upcoming})` },
+              { id: 'ongoing', label: `Ongoing (${tripCounts.ongoing})` },
+              { id: 'completed', label: `Completed (${tripCounts.completed})` },
+              { id: 'cancelled', label: `Cancelled (${tripCounts.cancelled})` },
+            ] as { id: TripTab; label: string }[]
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+                activeTab === tab.id
+                  ? 'bg-teal text-white'
+                  : 'bg-surface text-ink-muted hover:bg-surface-warm hover:text-ink'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {cloudSyncError && (
+          <div
+            role="alert"
+            className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700"
+          >
+            {cloudSyncError}
+          </div>
+        )}
+
+        {filteredTrips.length === 0 ? (
+          <div className="mt-5 rounded-2xl border border-dashed border-sand-dark bg-surface/60 px-6 py-10 text-center">
+            <p className="text-sm font-medium text-ink">
+              {activeTab === 'all' ? 'No cloud trips yet' : `No ${activeTab} trips`}
+            </p>
+            <p className="mt-1 text-xs text-ink-muted">
+              Plan a new trip or import existing guest trips from this device.
+            </p>
+            <Link
+              to="/plan-trip"
+              className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-teal px-5 py-2 text-xs font-semibold text-white hover:bg-teal-hover"
+            >
+              Plan a Trip
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        ) : (
+          <div className="mt-5 grid gap-3 sm:grid-cols-2">
+            {filteredTrips.map((trip) => {
+              const allStops = trip.days.flatMap((d) => d.stops);
+              const totalStops = allStops.length;
+              const visitedCount = allStops.filter(
+                (s) =>
+                  trip.locationProgress?.[s.id]?.status === 'visited' ||
+                  trip.visitedAttractionIds?.includes(s.attractionId),
+              ).length;
+              const pct = totalStops > 0 ? Math.round((visitedCount / totalStops) * 100) : 0;
+
+              return (
+                <Link
+                  key={trip.id}
+                  to={`/saved-trips/${trip.id}`}
+                  className="flex flex-col rounded-2xl border border-border/80 bg-surface/50 p-4 transition hover:border-teal/40 hover:bg-white"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="text-base font-semibold text-ink">{trip.name}</h3>
+                    <TripStatusBadge status={trip.status} />
+                  </div>
+                  <p className="mt-1 text-xs text-ink-muted">
+                    {trip.destinationName}, {trip.stateName}
+                  </p>
+                  <p className="mt-1.5 inline-flex items-center gap-1.5 text-xs text-ink-muted">
+                    <CalendarDays className="h-3.5 w-3.5 text-teal" />
+                    {formatDateRange(trip.arrivalDate, trip.departureDate)} ({trip.durationDays}d)
+                  </p>
+
+                  {totalStops > 0 && (
+                    <div className="mt-3">
+                      <div className="flex items-center justify-between text-[11px] text-ink-soft tabular-nums">
+                        <span>
+                          {visitedCount}/{totalStops} stops visited
+                        </span>
+                        <span>{pct}%</span>
+                      </div>
+                      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-border/60">
+                        <div
+                          className="h-full rounded-full bg-teal transition-all"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {trip.cancellationReason && (
+                    <p className="mt-2 line-clamp-2 text-[11px] text-terracotta">
+                      Reason: {trip.cancellationReason}
+                    </p>
+                  )}
+
+                  <span className="mt-auto inline-flex items-center gap-1 pt-3 text-xs font-semibold text-teal">
+                    View itinerary
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </span>
+                </Link>
+              );
+            })}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

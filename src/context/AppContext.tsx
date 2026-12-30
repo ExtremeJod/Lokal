@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type {
   ActiveTrip,
   DestinationSession,
@@ -8,6 +8,7 @@ import type {
   TutorialDismissalState,
   UserPreferences,
 } from '../types/travel';
+import type { TripReviewJson } from '../types/database';
 import {
   createEmptyActiveTrip,
   createEmptySession,
@@ -20,6 +21,18 @@ import {
   generateDeterministicItinerary,
   recalculateDaySchedule,
 } from '../services/itineraryEngine';
+import {
+  createCloudTrip,
+  deleteCloudTrip,
+  fetchCloudTrips,
+  importGuestTripToCloud,
+  transitionCloudTripStatus,
+  updateCloudLocationVisitStatus,
+  updateCloudTrip,
+  type GuestImportItemResult,
+} from '../services/cloudTrips';
+import { migrationManifest } from '../services/migrationManifest';
+import { useAuth } from './AuthContext';
 import { computeDepartureFromDuration, computeDurationDays, generateDateSequence } from '../utils/dates';
 import { safeId, sanitizeUserText } from '../utils/sanitize';
 
@@ -29,6 +42,9 @@ interface AppContextValue {
   preferences: UserPreferences;
   sessions: Record<string, DestinationSession>;
   itineraries: SavedItinerary[];
+  guestItineraries: SavedItinerary[];
+  cloudSyncLoading: boolean;
+  cloudSyncError: string | null;
   activeDestinationId: string;
   activeTrip: ActiveTrip;
   toastMessage: string | null;
@@ -62,7 +78,17 @@ interface AppContextValue {
   clearAllData: () => Promise<void>;
   tutorialDismissalState: TutorialDismissalState;
   markTripStarted: (id: string) => Promise<void>;
-  markTripCompleted: (id: string) => Promise<void>;
+  markTripCompleted: (id: string, review?: TripReviewJson) => Promise<void>;
+  markTripCancelled: (id: string, reason?: string) => Promise<void>;
+  toggleLocationVisited: (
+    tripId: string,
+    locationId: string,
+    attractionId: string,
+    nextStatus: 'pending' | 'visited',
+  ) => Promise<void>;
+  refreshCloudTrips: () => Promise<void>;
+  importGuestTrips: (legacyIds: string[]) => Promise<GuestImportItemResult[]>;
+  removeImportedGuestTripsLocally: (verifiedLegacyIds: string[]) => Promise<void>;
   dismissTutorial: (tutorialId: string) => void;
   resetTutorial: (tutorialId: string) => void;
 }
@@ -70,24 +96,45 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
+  const { user, isAuthenticated, profile, travelPreferences } = useAuth();
   const [ready, setReady] = useState(false);
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   );
-  const [preferences, setPreferences] = useState<UserPreferences>({
+  const [localPreferences, setLocalPreferences] = useState<UserPreferences>({
     displayName: 'Traveler',
     homeCity: 'Delhi NCR',
     defaultPace: 'Balanced',
     defaultTravellers: 2,
   });
   const [sessions, setSessions] = useState<Record<string, DestinationSession>>({});
-  const [itineraries, setItineraries] = useState<SavedItinerary[]>([]);
+  const [guestItineraries, setGuestItineraries] = useState<SavedItinerary[]>([]);
+  const [cloudItineraries, setCloudItineraries] = useState<SavedItinerary[]>([]);
+  const [cloudSyncLoading, setCloudSyncLoading] = useState(false);
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
   const [activeDestinationId, setActiveDestinationIdState] = useState<string>('');
   const [activeTrip, setActiveTrip] = useState<ActiveTrip>(() => createEmptyActiveTrip());
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [tutorialDismissalState, setTutorialDismissalState] = useState<TutorialDismissalState>({
     dismissedTutorials: [],
   });
+
+  // Effective preferences merge cloud defaults when authenticated without erasing local guest prefs
+  const preferences: UserPreferences = useMemo(() => {
+    if (!isAuthenticated) return localPreferences;
+    return {
+      ...localPreferences,
+      displayName: profile?.full_name || profile?.username || localPreferences.displayName,
+      email: user?.email ?? undefined,
+      homeCity: profile?.home_city ?? localPreferences.homeCity,
+      homeAddress: profile?.home_address ?? undefined,
+      defaultPace: travelPreferences?.default_pace ?? localPreferences.defaultPace,
+      defaultTravellers: travelPreferences?.default_travellers ?? localPreferences.defaultTravellers,
+    };
+  }, [isAuthenticated, localPreferences, profile, travelPreferences, user]);
+
+  // Active itineraries source: Supabase for signed-in accounts, IndexedDB for guests
+  const itineraries = isAuthenticated ? cloudItineraries : guestItineraries;
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -145,9 +192,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const validDestination =
         remembered && getDestinationById(remembered) ? remembered : '';
 
-      setPreferences(loadedPrefs);
+      setLocalPreferences(loadedPrefs);
       setSessions(sessionMap);
-      setItineraries(loadedItineraries);
+      setGuestItineraries(loadedItineraries);
       setActiveDestinationIdState(validDestination);
       setActiveTrip(loadedActiveTrip ?? createEmptyActiveTrip(loadedPrefs));
       setReady(true);
@@ -157,6 +204,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       active = false;
     };
   }, []);
+
+  const refreshCloudTrips = useCallback(async () => {
+    if (!isAuthenticated || !user) {
+      setCloudItineraries([]);
+      setCloudSyncError(null);
+      return;
+    }
+    setCloudSyncLoading(true);
+    setCloudSyncError(null);
+    try {
+      const trips = await fetchCloudTrips(user.id);
+      setCloudItineraries(trips);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to load trips from cloud.';
+      setCloudSyncError(message);
+    } finally {
+      setCloudSyncLoading(false);
+    }
+  }, [isAuthenticated, user]);
+
+  // Synchronize cloud trips on login and immediately clear them on logout
+  useEffect(() => {
+    if (!isAuthenticated || !user) {
+      setCloudItineraries([]);
+      setCloudSyncError(null);
+      setCloudSyncLoading(false);
+      return;
+    }
+    void refreshCloudTrips();
+  }, [isAuthenticated, user, refreshCloudTrips]);
 
   const setActiveDestination = useCallback((destinationId: string) => {
     if (!getDestinationById(destinationId)) return;
@@ -343,8 +420,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       const now = Date.now();
-      const newItinerary: SavedItinerary = {
-        id: safeId('trip'),
+      const baseDraft = {
         name: cleanName,
         startingLocation: sanitizeUserText(activeTrip.startingLocation, 70),
         stateId: destination.stateId,
@@ -361,20 +437,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         pace: activeTrip.pace,
         shortlistedAttractionIds: [...activeTrip.savedAttractionIds],
         days,
-        createdAt: now,
-        updatedAt: now,
         isSampleEstimate: true,
-        status: 'finalized',
+        status: (isAuthenticated ? 'upcoming' : 'finalized') as SavedItinerary['status'],
         startedAt: undefined,
         completedAt: undefined,
       };
 
+      if (isAuthenticated && user) {
+        try {
+          const created = await createCloudTrip(user.id, baseDraft);
+          setCloudItineraries((prev) => [created, ...prev]);
+          showToast(`Saved "${cleanName}"`);
+          return created;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Failed to save trip.';
+          showToast(msg);
+          return null;
+        }
+      }
+
+      const newItinerary: SavedItinerary = {
+        ...baseDraft,
+        id: safeId('trip'),
+        createdAt: now,
+        updatedAt: now,
+        source: 'local',
+      };
+
       await lokalStore.saveItinerary(newItinerary);
-      setItineraries((prev) => [newItinerary, ...prev]);
+      setGuestItineraries((prev) => [newItinerary, ...prev]);
       showToast(`Saved "${cleanName}"`);
       return newItinerary;
     },
-    [activeTrip, showToast],
+    [activeTrip, isAuthenticated, user, showToast],
   );
 
   const getOrCreateSession = useCallback(
@@ -608,9 +703,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       const now = Date.now();
-      const newItinerary: SavedItinerary = {
-        id: safeId('trip'),
+      const baseDraft = {
         name: cleanName,
+        startingLocation: sanitizeUserText(base.draft.startingLocation ?? '', 70) || undefined,
         stateId: destination.stateId,
         stateName: destination.stateName,
         regionType: destination.regionType,
@@ -625,55 +720,115 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         pace: base.draft.pace,
         shortlistedAttractionIds: [...base.savedAttractionIds],
         days,
-        createdAt: now,
-        updatedAt: now,
         isSampleEstimate: true,
-        status: 'finalized',
+        status: (isAuthenticated ? 'upcoming' : 'finalized') as SavedItinerary['status'],
         startedAt: undefined,
         completedAt: undefined,
       };
 
+      if (isAuthenticated && user) {
+        try {
+          const created = await createCloudTrip(user.id, baseDraft);
+          setCloudItineraries((prev) => [created, ...prev]);
+          showToast(`Saved "${cleanName}"`);
+          return created;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Failed to save trip.';
+          showToast(msg);
+          return null;
+        }
+      }
+
+      const newItinerary: SavedItinerary = {
+        ...baseDraft,
+        id: safeId('trip'),
+        createdAt: now,
+        updatedAt: now,
+        source: 'local',
+      };
+
       await lokalStore.saveItinerary(newItinerary);
-      setItineraries((prev) => [newItinerary, ...prev]);
+      setGuestItineraries((prev) => [newItinerary, ...prev]);
       showToast(`Saved "${cleanName}"`);
       return newItinerary;
     },
-    [sessions, showToast],
+    [sessions, isAuthenticated, user, showToast],
   );
 
   const updateSavedItinerary = useCallback(
     async (itinerary: SavedItinerary) => {
-      const updated: SavedItinerary = {
+      const sanitized: SavedItinerary = {
         ...itinerary,
         name: sanitizeUserText(itinerary.name, 70) || `${itinerary.destinationName} Trip`,
         accommodation: sanitizeUserText(itinerary.accommodation ?? '', 90),
         updatedAt: Date.now(),
-        ...(itinerary.status === undefined ? { status: 'finalized' } : {}),
+        ...(itinerary.status === undefined ? { status: isAuthenticated ? 'upcoming' : 'finalized' } : {}),
       };
-      await lokalStore.saveItinerary(updated);
-      setItineraries((prev) =>
-        [updated, ...prev.filter((item) => item.id !== updated.id)].sort(
+
+      if (isAuthenticated && user) {
+        try {
+          const saved = await updateCloudTrip(user.id, sanitized);
+          setCloudItineraries((prev) =>
+            [saved, ...prev.filter((item) => item.id !== saved.id)].sort(
+              (a, b) => b.updatedAt - a.updatedAt,
+            ),
+          );
+          showToast('Itinerary updated');
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Failed to update itinerary.';
+          showToast(msg);
+        }
+        return;
+      }
+
+      await lokalStore.saveItinerary(sanitized);
+      setGuestItineraries((prev) =>
+        [sanitized, ...prev.filter((item) => item.id !== sanitized.id)].sort(
           (a, b) => b.updatedAt - a.updatedAt,
         ),
       );
       showToast('Itinerary updated');
     },
-    [showToast],
+    [isAuthenticated, user, showToast],
   );
 
   const deleteSavedItinerary = useCallback(
     async (id: string) => {
+      if (isAuthenticated && user) {
+        try {
+          await deleteCloudTrip(user.id, id);
+          setCloudItineraries((prev) => prev.filter((item) => item.id !== id));
+          showToast('Itinerary deleted');
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Unable to delete trip.';
+          showToast(msg);
+        }
+        return;
+      }
+
       await lokalStore.deleteItinerary(id);
-      setItineraries((prev) => prev.filter((item) => item.id !== id));
+      setGuestItineraries((prev) => prev.filter((item) => item.id !== id));
       showToast('Itinerary deleted');
     },
-    [showToast],
+    [isAuthenticated, user, showToast],
   );
 
-  /** Mark a saved trip as started (In Progress) */
+  /** Mark a saved trip as started (Ongoing) */
   const markTripStarted = useCallback(
     async (id: string) => {
-      const trip = itineraries.find((i) => i.id === id);
+      if (isAuthenticated && user) {
+        try {
+          const refreshed = await transitionCloudTripStatus(user.id, id, 'ongoing');
+          setCloudItineraries((prev) => prev.map((item) => (item.id === id ? refreshed : item)));
+          showToast(`Started "${refreshed.name}"`);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Unable to start trip.';
+          showToast(msg);
+        }
+        return;
+      }
+
+      const trip = guestItineraries.find((i) => i.id === id);
       if (!trip) return;
       const updated: SavedItinerary = {
         ...trip,
@@ -682,37 +837,182 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updatedAt: Date.now(),
       };
       await lokalStore.saveItinerary(updated);
-      setItineraries((prev) =>
-        prev.map((item) => (item.id === id ? updated : item)),
-      );
+      setGuestItineraries((prev) => prev.map((item) => (item.id === id ? updated : item)));
       showToast(`Started "${trip.name}"`);
     },
-    [itineraries, showToast],
+    [isAuthenticated, user, guestItineraries, showToast],
   );
 
   /** Mark a saved trip as completed */
   const markTripCompleted = useCallback(
-    async (id: string) => {
-      const trip = itineraries.find((i) => i.id === id);
+    async (id: string, review?: TripReviewJson) => {
+      if (isAuthenticated && user) {
+        try {
+          const refreshed = await transitionCloudTripStatus(
+            user.id,
+            id,
+            'completed',
+            undefined,
+            review,
+          );
+          setCloudItineraries((prev) => prev.map((item) => (item.id === id ? refreshed : item)));
+          showToast(`Completed "${refreshed.name}"`);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Unable to complete trip.';
+          showToast(msg);
+        }
+        return;
+      }
+
+      const trip = guestItineraries.find((i) => i.id === id);
       if (!trip) return;
-      // Record all scheduled stops as visited attractions
-      const visitedFromDays = trip.days
-        .flatMap((d) => d.stops.map((s) => s.attractionId));
-      const visitedSet = new Set([...visitedFromDays, ...(trip.visitedAttractionIds ?? [])]);
       const updated: SavedItinerary = {
         ...trip,
         status: 'completed',
         completedAt: Date.now(),
+        tripReview: review,
+        updatedAt: Date.now(),
+      };
+      await lokalStore.saveItinerary(updated);
+      setGuestItineraries((prev) => prev.map((item) => (item.id === id ? updated : item)));
+      showToast(`Completed "${trip.name}"`);
+    },
+    [isAuthenticated, user, guestItineraries, showToast],
+  );
+
+  /** Mark a saved trip as cancelled (permanent outcome, distinct from completed) */
+  const markTripCancelled = useCallback(
+    async (id: string, reason?: string) => {
+      if (isAuthenticated && user) {
+        try {
+          const refreshed = await transitionCloudTripStatus(user.id, id, 'cancelled', reason);
+          setCloudItineraries((prev) => prev.map((item) => (item.id === id ? refreshed : item)));
+          showToast(`Cancelled "${refreshed.name}"`);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Unable to cancel trip.';
+          showToast(msg);
+        }
+        return;
+      }
+
+      const trip = guestItineraries.find((i) => i.id === id);
+      if (!trip) return;
+      const updated: SavedItinerary = {
+        ...trip,
+        status: 'cancelled',
+        cancelledAt: Date.now(),
+        cancellationReason: reason?.trim() || undefined,
+        updatedAt: Date.now(),
+      };
+      await lokalStore.saveItinerary(updated);
+      setGuestItineraries((prev) => prev.map((item) => (item.id === id ? updated : item)));
+      showToast(`Cancelled "${trip.name}"`);
+    },
+    [isAuthenticated, user, guestItineraries, showToast],
+  );
+
+  /** Toggle an individual itinerary location visited/pending (never auto-completes trip) */
+  const toggleLocationVisited = useCallback(
+    async (
+      tripId: string,
+      locationId: string,
+      attractionId: string,
+      nextStatus: 'pending' | 'visited',
+    ) => {
+      if (isAuthenticated && user) {
+        try {
+          const updatedLoc = await updateCloudLocationVisitStatus(user.id, locationId, nextStatus);
+          setCloudItineraries((prev) =>
+            prev.map((trip) => {
+              if (trip.id !== tripId) return trip;
+              const nextProgress = {
+                ...(trip.locationProgress ?? {}),
+                [updatedLoc.id]: {
+                  locationId: updatedLoc.id,
+                  attractionId: updatedLoc.attraction_id,
+                  status: updatedLoc.status,
+                  visitedAt: updatedLoc.visited_at ? Date.parse(updatedLoc.visited_at) : undefined,
+                },
+              };
+              const visitedSet = new Set(trip.visitedAttractionIds ?? []);
+              if (attractionId) {
+                if (nextStatus === 'visited') visitedSet.add(attractionId);
+                else visitedSet.delete(attractionId);
+              }
+              return {
+                ...trip,
+                locationProgress: nextProgress,
+                visitedAttractionIds: Array.from(visitedSet),
+                updatedAt: Date.now(),
+              };
+            }),
+          );
+          showToast(nextStatus === 'visited' ? 'Marked as visited' : 'Marked as not visited');
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Unable to update stop progress.';
+          showToast(msg);
+        }
+        return;
+      }
+
+      const trip = guestItineraries.find((i) => i.id === tripId);
+      if (!trip) return;
+      const visitedSet = new Set(trip.visitedAttractionIds ?? []);
+      if (nextStatus === 'visited') visitedSet.add(attractionId);
+      else visitedSet.delete(attractionId);
+      const updated: SavedItinerary = {
+        ...trip,
         visitedAttractionIds: Array.from(visitedSet),
         updatedAt: Date.now(),
       };
       await lokalStore.saveItinerary(updated);
-      setItineraries((prev) =>
-        prev.map((item) => (item.id === id ? updated : item)),
-      );
-      showToast(`Completed "${trip.name}"`);
+      setGuestItineraries((prev) => prev.map((item) => (item.id === tripId ? updated : item)));
+      showToast(nextStatus === 'visited' ? 'Marked as visited' : 'Marked as not visited');
     },
-    [itineraries, showToast],
+    [isAuthenticated, user, guestItineraries, showToast],
+  );
+
+  /** Explicitly import selected guest IndexedDB trips into authenticated Supabase account */
+  const importGuestTrips = useCallback(
+    async (legacyIds: string[]): Promise<GuestImportItemResult[]> => {
+      if (!isAuthenticated || !user) return [];
+      const targets = guestItineraries.filter((t) => legacyIds.includes(t.id));
+      const results: GuestImportItemResult[] = [];
+      for (const trip of targets) {
+        const res = await importGuestTripToCloud(user.id, trip);
+        results.push(res);
+      }
+      await refreshCloudTrips();
+      const succeeded = results.filter((r) => r.status !== 'failed').length;
+      if (succeeded > 0) {
+        showToast(`Verified ${succeeded} of ${results.length} imported trip(s)`);
+      }
+      return results;
+    },
+    [isAuthenticated, user, guestItineraries, refreshCloudTrips, showToast],
+  );
+
+  /** Optional user-approved removal of ONLY verified imported guest trips from IndexedDB */
+  const removeImportedGuestTripsLocally = useCallback(
+    async (verifiedLegacyIds: string[]) => {
+      if (!isAuthenticated || !user) return;
+      const cloudLegacySet = new Set(
+        cloudItineraries.map((c) => c.legacyId).filter((id): id is string => Boolean(id)),
+      );
+      const safeToRemove = verifiedLegacyIds.filter(
+        (legacyId) =>
+          cloudLegacySet.has(legacyId) ||
+          Boolean(migrationManifest.getEntry(user.id, legacyId)?.verifiedTripId),
+      );
+      for (const legacyId of safeToRemove) {
+        await lokalStore.deleteItinerary(legacyId);
+      }
+      if (safeToRemove.length > 0) {
+        setGuestItineraries((prev) => prev.filter((t) => !safeToRemove.includes(t.id)));
+        showToast(`Cleared ${safeToRemove.length} verified local copy(s)`);
+      }
+    },
+    [isAuthenticated, user, cloudItineraries, showToast],
   );
 
   /** Mark tutorial as dismissed */
@@ -773,42 +1073,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const updatePreferences = useCallback(
     async (patch: Partial<UserPreferences>) => {
       const updated: UserPreferences = {
-        ...preferences,
+        ...localPreferences,
         ...patch,
         displayName:
           patch.displayName !== undefined
             ? sanitizeUserText(patch.displayName, 40) || 'Traveler'
-            : preferences.displayName,
+            : localPreferences.displayName,
         email:
           patch.email !== undefined
             ? sanitizeUserText(patch.email, 80)
-            : preferences.email,
+            : localPreferences.email,
         homeAddress:
           patch.homeAddress !== undefined
             ? sanitizeUserText(patch.homeAddress, 120)
-            : preferences.homeAddress,
+            : localPreferences.homeAddress,
         avatarDataUrl:
           patch.avatarDataUrl !== undefined
             ? patch.avatarDataUrl.startsWith('data:image/')
               ? patch.avatarDataUrl
               : undefined
-            : preferences.avatarDataUrl,
+            : localPreferences.avatarDataUrl,
         homeCity:
           patch.homeCity !== undefined
             ? sanitizeUserText(patch.homeCity, 50)
-            : preferences.homeCity,
+            : localPreferences.homeCity,
       };
-      setPreferences(updated);
+      setLocalPreferences(updated);
       await lokalStore.savePreferences(updated);
     },
-    [preferences],
+    [localPreferences],
   );
 
   const clearAllData = useCallback(async () => {
     await lokalStore.clearAllLocalData();
     setSessions({});
-    setItineraries([]);
-    setPreferences({
+    setGuestItineraries([]);
+    setLocalPreferences({
       displayName: 'Traveler',
       homeCity: 'Delhi NCR',
       defaultPace: 'Balanced',
@@ -827,6 +1127,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         preferences,
         sessions,
         itineraries,
+        guestItineraries,
+        cloudSyncLoading,
+        cloudSyncError,
         activeDestinationId,
         activeTrip,
         toastMessage,
@@ -858,6 +1161,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         tutorialDismissalState,
         markTripStarted,
         markTripCompleted,
+        markTripCancelled,
+        toggleLocationVisited,
+        refreshCloudTrips,
+        importGuestTrips,
+        removeImportedGuestTripsLocally,
         dismissTutorial,
         resetTutorial,
       }}
