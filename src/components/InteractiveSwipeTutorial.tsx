@@ -204,13 +204,12 @@ export function InteractiveSwipeTutorial({
             {TUTORIAL_CARDS.map((card, i) => (
               <span
                 key={card.id}
-                className={`h-1.5 rounded-full transition-all ${
-                  i === currentCardIndex
-                    ? 'w-6 bg-white'
-                    : i < currentCardIndex
-                      ? 'w-1.5 bg-sage'
-                      : 'w-1.5 bg-white/40'
-                }`}
+                className={`h-1.5 rounded-full transition-all ${i === currentCardIndex
+                  ? 'w-6 bg-white'
+                  : i < currentCardIndex
+                    ? 'w-1.5 bg-sage'
+                    : 'w-1.5 bg-white/40'
+                  }`}
               />
             ))}
           </div>
