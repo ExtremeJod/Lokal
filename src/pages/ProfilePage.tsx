@@ -1,10 +1,12 @@
 import { useRef, useState } from 'react';
-import { Camera, Mail, MapPin, Compass, Check } from 'lucide-react';
+import { Camera, Mail, MapPin, Compass, Check, User as UserIcon } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import type { TravelPace } from '../types/travel';
 
 export function ProfilePage() {
   const { preferences, updatePreferences, itineraries, showToast } = useApp();
+  const navigate = useNavigate();
 
   const [displayName, setDisplayName] = useState(preferences.displayName);
   const [email, setEmail] = useState(preferences.email ?? '');
@@ -193,6 +195,31 @@ export function ProfilePage() {
             </button>
           </div>
         </form>
+
+        {/* Login / Signup section */}
+        <section className="rounded-3xl border border-border/80 bg-white p-5 shadow-card">
+          <h2 className="text-base font-semibold text-ink">Need an account?</h2>
+          <p className="mt-1 text-xs text-ink-muted">
+            Sign in to unlock features like saving trips, building itineraries, and managing preferences.
+          </p>
+          <div className="mt-4 space-y-3 flex flex-col lg:flex-row gap-3">
+            <button
+              type="button"
+              onClick={() => navigate('/login')}
+              className="inline-flex items-center gap-2 rounded-full bg-teal px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-hover flex-1"
+            >
+              <Mail className="h-4 w-4" /> Sign in
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/signup')}
+              className="inline-flex items-center gap-2 rounded-full border border-border bg-white px-5 py-2.5 text-sm font-medium text-ink transition hover:bg-surface-warm flex-1"
+            >
+              <UserIcon className="h-4 w-4" />
+              Create account
+            </button>
+          </div>
+        </section>
 
         {/* Travel Preferences (retained) */}
         <section className="rounded-3xl border border-border/80 bg-white p-5 shadow-card sm:p-6">

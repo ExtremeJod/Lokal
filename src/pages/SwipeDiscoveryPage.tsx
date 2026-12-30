@@ -29,7 +29,8 @@ import {
 import { DestinationImage } from '../components/DestinationImage';
 import { CategoryBadge } from '../components/CategoryBadge';
 import { AttractionPracticalDetails } from '../components/AttractionPracticalDetails';
-import { SwipeTutorial } from '../components/SwipeTutorial';
+import { InteractiveSwipeTutorial } from '../components/InteractiveSwipeTutorial';
+import { SWIPE_TUTORIAL_ID } from '../components/SwipeTutorial';
 import { useApp } from '../context/AppContext';
 import { formatDurationMinutes } from '../utils/dates';
 
@@ -164,6 +165,8 @@ export function SwipeDiscoveryPage() {
     undoLastSwipe,
     resetSkippedQueue,
     showToast,
+    tutorialDismissalState,
+    dismissTutorial,
   } = useApp();
 
   const [categoryFilter, setCategoryFilter] = useState<AttractionCategory | 'All'>('All');
@@ -240,7 +243,9 @@ export function SwipeDiscoveryPage() {
 
   return (
     <div className="mx-auto max-w-xl px-4 pt-4 sm:px-6 sm:pt-6">
-      <SwipeTutorial onDismiss={() => {}} />
+      {!tutorialDismissalState.dismissedTutorials.includes(SWIPE_TUTORIAL_ID) && (
+        <InteractiveSwipeTutorial onDismiss={dismissTutorial} />
+      )}
       {/* Header Row */}
       <div className="flex items-center justify-between gap-3">
         <Link
@@ -281,11 +286,10 @@ export function SwipeDiscoveryPage() {
         <button
           type="button"
           onClick={() => setCategoryFilter('All')}
-          className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition ${
-            categoryFilter === 'All'
-              ? 'border-ink bg-ink text-white'
-              : 'border-border bg-white text-ink-muted hover:text-ink'
-          }`}
+          className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition ${categoryFilter === 'All'
+            ? 'border-ink bg-ink text-white'
+            : 'border-border bg-white text-ink-muted hover:text-ink'
+            }`}
         >
           All
         </button>
@@ -294,11 +298,10 @@ export function SwipeDiscoveryPage() {
             key={cat}
             type="button"
             onClick={() => setCategoryFilter(cat)}
-            className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition ${
-              categoryFilter === cat
-                ? 'border-teal bg-teal text-white'
-                : 'border-border bg-white text-ink-muted hover:text-ink'
-            }`}
+            className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition ${categoryFilter === cat
+              ? 'border-teal bg-teal text-white'
+              : 'border-border bg-white text-ink-muted hover:text-ink'
+              }`}
           >
             {cat}
           </button>
