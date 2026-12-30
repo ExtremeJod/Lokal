@@ -118,16 +118,17 @@ function makeFakeSupabase() {
           }),
         };
       }
-      // trips / itinerary_days / itinerary_locations return empty arrays for auth UI tests
+      // trips / itinerary_days / itinerary_locations / trip_status_history return empty arrays
+      const emptyQuery: Record<string, unknown> = {
+        then: (resolve: (v: { data: unknown[]; error: null }) => void) =>
+          Promise.resolve({ data: [], error: null }).then(resolve),
+      };
+      emptyQuery.eq = () => emptyQuery;
+      emptyQuery.in = () => emptyQuery;
+      emptyQuery.order = () => emptyQuery;
+      emptyQuery.limit = () => emptyQuery;
       return {
-        select: () => ({
-          eq: () => ({
-            order: async () => ({ data: [], error: null }),
-          }),
-          in: () => ({
-            order: async () => ({ data: [], error: null }),
-          }),
-        }),
+        select: () => emptyQuery,
       };
     }),
   };

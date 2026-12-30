@@ -152,9 +152,10 @@ describe('cloudTripToSavedItinerary', () => {
       updated_at: tripRow.updated_at,
     };
 
-    const mapped = cloudTripToSavedItinerary(tripRow, [dayRow], [locRow]);
+    const mapped = cloudTripToSavedItinerary(tripRow, [dayRow], [locRow], 'ongoing');
     expect(mapped.source).toBe('cloud');
     expect(mapped.status).toBe('ongoing');
+    expect(mapped.cancelledFromStatus).toBe('ongoing');
     expect(mapped.legacyId).toBe('trip-legacy-101');
     expect(mapped.days).toHaveLength(1);
     expect(mapped.days[0].stops[0].id).toBe(locRow.id);

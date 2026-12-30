@@ -517,6 +517,9 @@ export function TripDetailsPage() {
               {trip.cancelledAt && (
                 <span>Cancelled: {new Date(trip.cancelledAt).toLocaleDateString()}</span>
               )}
+              {trip.cancelledFromStatus && (
+                <span>Previous status: {trip.cancelledFromStatus}</span>
+              )}
               <span>
                 Visited: {visitedStopsCount} • Remaining: {remainingStopsCount}
               </span>

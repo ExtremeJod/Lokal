@@ -92,6 +92,7 @@ export function cloudTripToSavedItinerary(
   trip: TripRow,
   days: ItineraryDayRow[],
   locations: ItineraryLocationRow[],
+  cancelledFromStatus?: 'upcoming' | 'ongoing',
 ): SavedItinerary {
   const sortedDays = [...days].sort((a, b) => a.day_number - b.day_number);
   const locsByDay = new Map<string, ItineraryLocationRow[]>();
@@ -178,6 +179,7 @@ export function cloudTripToSavedItinerary(
     startedAt: trip.actual_start_at ? Date.parse(trip.actual_start_at) : undefined,
     completedAt: trip.completed_at ? Date.parse(trip.completed_at) : undefined,
     cancelledAt: trip.cancelled_at ? Date.parse(trip.cancelled_at) : undefined,
+    cancelledFromStatus,
     cancellationReason: trip.cancellation_reason ?? undefined,
     tripReview: reviewObj,
     source: 'cloud',
@@ -317,15 +319,22 @@ export function buildLegacyImportPayload(
 
 export async function fetchCloudTrips(userId: string): Promise<SavedItinerary[]> {
   const client = getSupabaseClient();
-  const [tripsRes, daysRes, locsRes] = await Promise.all([
+  const [tripsRes, daysRes, locsRes, histRes] = await Promise.all([
     client.from('trips').select('*').eq('user_id', userId).order('updated_at', { ascending: false }),
     client.from('itinerary_days').select('*').eq('user_id', userId),
     client.from('itinerary_locations').select('*').eq('user_id', userId),
+    client
+      .from('trip_status_history')
+      .select('trip_id, previous_status, new_status, changed_at')
+      .eq('user_id', userId)
+      .eq('new_status', 'cancelled')
+      .order('changed_at', { ascending: false }),
   ]);
 
   if (tripsRes.error) throw tripsRes.error;
   if (daysRes.error) throw daysRes.error;
   if (locsRes.error) throw locsRes.error;
+  if (histRes.error) throw histRes.error;
 
   const daysByTrip = new Map<string, ItineraryDayRow[]>();
   for (const day of daysRes.data ?? []) {
@@ -341,8 +350,23 @@ export async function fetchCloudTrips(userId: string): Promise<SavedItinerary[]>
     locsByTrip.set(loc.trip_id, arr);
   }
 
+  const cancelledFromByTrip = new Map<string, 'upcoming' | 'ongoing'>();
+  for (const row of histRes.data ?? []) {
+    if (
+      !cancelledFromByTrip.has(row.trip_id) &&
+      (row.previous_status === 'upcoming' || row.previous_status === 'ongoing')
+    ) {
+      cancelledFromByTrip.set(row.trip_id, row.previous_status);
+    }
+  }
+
   return (tripsRes.data ?? []).map((trip) =>
-    cloudTripToSavedItinerary(trip, daysByTrip.get(trip.id) ?? [], locsByTrip.get(trip.id) ?? []),
+    cloudTripToSavedItinerary(
+      trip,
+      daysByTrip.get(trip.id) ?? [],
+      locsByTrip.get(trip.id) ?? [],
+      cancelledFromByTrip.get(trip.id),
+    ),
   );
 }
 
@@ -351,18 +375,36 @@ export async function fetchSingleCloudTrip(
   tripId: string,
 ): Promise<SavedItinerary | null> {
   const client = getSupabaseClient();
-  const [tripRes, daysRes, locsRes] = await Promise.all([
+  const [tripRes, daysRes, locsRes, histRes] = await Promise.all([
     client.from('trips').select('*').eq('id', tripId).eq('user_id', userId).maybeSingle(),
     client.from('itinerary_days').select('*').eq('trip_id', tripId).eq('user_id', userId),
     client.from('itinerary_locations').select('*').eq('trip_id', tripId).eq('user_id', userId),
+    client
+      .from('trip_status_history')
+      .select('previous_status, new_status, changed_at')
+      .eq('trip_id', tripId)
+      .eq('user_id', userId)
+      .eq('new_status', 'cancelled')
+      .order('changed_at', { ascending: false })
+      .limit(1),
   ]);
 
   if (tripRes.error) throw tripRes.error;
   if (daysRes.error) throw daysRes.error;
   if (locsRes.error) throw locsRes.error;
+  if (histRes.error) throw histRes.error;
   if (!tripRes.data) return null;
 
-  return cloudTripToSavedItinerary(tripRes.data, daysRes.data ?? [], locsRes.data ?? []);
+  const prevStatus = histRes.data?.[0]?.previous_status;
+  const cancelledFromStatus =
+    prevStatus === 'upcoming' || prevStatus === 'ongoing' ? prevStatus : undefined;
+
+  return cloudTripToSavedItinerary(
+    tripRes.data,
+    daysRes.data ?? [],
+    locsRes.data ?? [],
+    cancelledFromStatus,
+  );
 }
 
 export async function createCloudTrip(

@@ -906,10 +906,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       const trip = guestItineraries.find((i) => i.id === id);
       if (!trip) return;
+      const prevStatus: 'upcoming' | 'ongoing' =
+        trip.status === 'in_progress' || trip.status === 'ongoing' ? 'ongoing' : 'upcoming';
       const updated: SavedItinerary = {
         ...trip,
         status: 'cancelled',
         cancelledAt: Date.now(),
+        cancelledFromStatus: prevStatus,
         cancellationReason: reason?.trim() || undefined,
         updatedAt: Date.now(),
       };

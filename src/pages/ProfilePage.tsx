@@ -126,6 +126,7 @@ export function ProfilePage() {
 
   // Guest migration UI state
   const [selectedGuestIds, setSelectedGuestIds] = useState<string[]>([]);
+  const [confirmingImport, setConfirmingImport] = useState(false);
   const [importingGuest, setImportingGuest] = useState(false);
   const [importResults, setImportResults] = useState<GuestImportItemResult[]>([]);
   const [clearingLocal, setClearingLocal] = useState(false);
@@ -380,6 +381,7 @@ export function ProfilePage() {
     const results = await importGuestTrips(selectedGuestIds);
     setImportResults(results);
     setImportingGuest(false);
+    setConfirmingImport(false);
   };
 
   const handleClearVerifiedLocal = async () => {
@@ -593,31 +595,62 @@ export function ProfilePage() {
             })}
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              disabled={importingGuest || selectedGuestIds.length === 0}
-              onClick={handleImportSelected}
-              className="inline-flex items-center gap-2 rounded-full bg-teal px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-teal-hover disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <CloudUpload className="h-3.5 w-3.5" />
-              {importingGuest
-                ? 'Importing & verifying...'
-                : `Import selected (${selectedGuestIds.length})`}
-            </button>
-
-            {verifiedLocalCount > 0 && (
+          {confirmingImport ? (
+            <div className="mt-4 rounded-2xl border border-teal/35 bg-white p-4">
+              <p className="text-xs font-semibold text-ink">
+                Confirm importing {selectedGuestIds.length}{' '}
+                {selectedGuestIds.length === 1 ? 'local trip' : 'local trips'} into{' '}
+                {profile?.username ? `@${profile.username}` : user.email}?
+              </p>
+              <p className="mt-1 text-[11px] text-ink-muted">
+                Account: {user.email}. Local device copies are preserved until cloud verification
+                succeeds. Already-imported trips are safely deduplicated.
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={importingGuest}
+                  onClick={handleImportSelected}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-teal px-4 py-2 text-xs font-semibold text-white transition hover:bg-teal-hover disabled:opacity-60"
+                >
+                  <CloudUpload className="h-3.5 w-3.5" />
+                  {importingGuest ? 'Importing & verifying...' : 'Confirm import'}
+                </button>
+                <button
+                  type="button"
+                  disabled={importingGuest}
+                  onClick={() => setConfirmingImport(false)}
+                  className="rounded-full border border-border bg-white px-4 py-2 text-xs font-medium text-ink-muted hover:text-ink"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-4 flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                disabled={clearingLocal}
-                onClick={handleClearVerifiedLocal}
-                className="inline-flex items-center gap-1.5 rounded-full border border-border bg-white px-4 py-2.5 text-xs font-medium text-ink-muted transition hover:bg-surface-warm hover:text-ink disabled:opacity-60"
+                disabled={importingGuest || selectedGuestIds.length === 0}
+                onClick={() => setConfirmingImport(true)}
+                className="inline-flex items-center gap-2 rounded-full bg-teal px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-teal-hover disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <Trash2 className="h-3.5 w-3.5" />
-                Clear verified local copies ({verifiedLocalCount})
+                <CloudUpload className="h-3.5 w-3.5" />
+                {`Import selected (${selectedGuestIds.length})`}
               </button>
-            )}
-          </div>
+
+              {verifiedLocalCount > 0 && (
+                <button
+                  type="button"
+                  disabled={clearingLocal}
+                  onClick={handleClearVerifiedLocal}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-white px-4 py-2.5 text-xs font-medium text-ink-muted transition hover:bg-surface-warm hover:text-ink disabled:opacity-60"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Clear verified local copies ({verifiedLocalCount})
+                </button>
+              )}
+            </div>
+          )}
         </section>
       )}
 
@@ -1134,8 +1167,9 @@ export function ProfilePage() {
 
                   {status === 'cancelled' && (
                     <p className="mt-1 text-[11px] text-terracotta">
-                      Cancelled {formatShortDate(trip.cancelledAt)} • {visitedCount} visited,{' '}
-                      {remainingCount} remaining
+                      Cancelled {formatShortDate(trip.cancelledAt)}
+                      {trip.cancelledFromStatus ? ` (was ${trip.cancelledFromStatus})` : ''} •{' '}
+                      {visitedCount} visited, {remainingCount} remaining
                     </p>
                   )}
 

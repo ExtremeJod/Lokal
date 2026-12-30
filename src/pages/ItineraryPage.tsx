@@ -357,6 +357,7 @@ export function ItineraryPage() {
 
   const [saveName, setSaveName] = useState('');
   const [showSaveBox, setShowSaveBox] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     if (destination) {
@@ -392,7 +393,10 @@ export function ItineraryPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
+    setIsSaving(true);
     const saved = await saveItineraryFromDraft(destination.id, saveName);
+    setIsSaving(false);
     if (saved) {
       setShowSaveBox(false);
       navigate(`/saved-trips/${saved.id}`);
@@ -503,10 +507,11 @@ export function ItineraryPage() {
             <div className="flex gap-2">
               <button
                 type="submit"
-                className="inline-flex h-11 items-center gap-1.5 rounded-full bg-teal px-5 text-sm font-semibold text-white hover:bg-teal-hover"
+                disabled={isSaving}
+                className="inline-flex h-11 items-center gap-1.5 rounded-full bg-teal px-5 text-sm font-semibold text-white hover:bg-teal-hover disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <Check className="h-4 w-4" />
-                Save
+                {isSaving ? 'Saving...' : 'Save'}
               </button>
               <button
                 type="button"

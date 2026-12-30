@@ -191,6 +191,8 @@ export interface SavedItinerary {
   completedAt?: number;
   /** When the trip was marked as cancelled */
   cancelledAt?: number;
+  /** Status immediately before cancellation (from trip_status_history) */
+  cancelledFromStatus?: 'upcoming' | 'ongoing';
   /** Optional cancellation reason */
   cancellationReason?: string;
   /** Optional trip review (JSON object) */
