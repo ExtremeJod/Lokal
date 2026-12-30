@@ -723,6 +723,53 @@ export async function updateCloudTrip(
   return cloudTripToSavedItinerary(updatedTrip, insertedDays, insertedLocs);
 }
 
+export interface CloudActionResult {
+  ok: boolean;
+  error?: string;
+}
+
+function extractErrorDetails(err: unknown): { code: string; message: string } {
+  if (err && typeof err === 'object') {
+    const code = 'code' in err && typeof err.code === 'string' ? err.code : '';
+    const message = 'message' in err && typeof err.message === 'string' ? err.message : String(err);
+    return { code, message };
+  }
+  return { code: '', message: String(err ?? '') };
+}
+
+export function isStaleOrConflictError(err: unknown): boolean {
+  const { code, message } = extractErrorDetails(err);
+  return (
+    code === 'PGRST116' ||
+    /invalid_status_transition|invalid transition|already in status|trip_not_found|0 rows|JSON object requested, multiple \(or no\) rows/i.test(
+      message,
+    )
+  );
+}
+
+export function formatCloudError(err: unknown, fallback = 'Unable to save changes to cloud.'): string {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return 'You appear to be offline. Reconnect to save changes — nothing was modified.';
+  }
+  const { code, message } = extractErrorDetails(err);
+  if (/failed to fetch|networkerror|load failed|fetch/i.test(message)) {
+    return 'Network connection lost. Please reconnect and try again — no changes were saved.';
+  }
+  if (code === 'PGRST301' || /jwt expired|not_authenticated|invalid jwt|unauthorized/i.test(message)) {
+    return 'Your session has expired. Please sign in again.';
+  }
+  if (/invalid_status_transition|invalid transition|already in status/i.test(message)) {
+    return 'This trip status was already changed on another device or cannot transition that way. Syncing latest status.';
+  }
+  if (/trip_not_found/i.test(message)) {
+    return 'This trip was not found or belongs to another account.';
+  }
+  if (code === 'PGRST116' || /0 rows|no\) rows/i.test(message)) {
+    return 'This trip can no longer be edited because its status changed. Syncing latest state.';
+  }
+  return message || fallback;
+}
+
 export async function deleteCloudTrip(userId: string, tripId: string): Promise<void> {
   const client = getSupabaseClient();
   const { data, error } = await client

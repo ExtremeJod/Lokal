@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
+  AlertCircle,
   ArrowLeft,
   CalendarDays,
   Check,
@@ -14,6 +15,7 @@ import {
   Star,
   Trash2,
   Users,
+  WifiOff,
   XCircle,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -28,9 +30,12 @@ import type { ItineraryDay } from '../types/travel';
 export function TripDetailsPage() {
   const { itineraryId } = useParams<{ itineraryId: string }>();
   const navigate = useNavigate();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
   const {
+    ready,
+    isOnline,
     itineraries,
+    cloudSyncLoading,
     updateSavedItinerary,
     deleteSavedItinerary,
     loadItineraryIntoDraft,
@@ -44,6 +49,7 @@ export function TripDetailsPage() {
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState(trip?.name ?? '');
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [togglingStopIds, setTogglingStopIds] = useState<Record<string, boolean>>({});
   const progressSectionRef = useRef<HTMLElement | null>(null);
 
@@ -53,6 +59,7 @@ export function TripDetailsPage() {
     setConfirmStart(false);
     setConfirmComplete(false);
     setConfirmCancel(false);
+    setActionError(null);
   }, [trip?.id, trip?.name]);
 
   // Inline lifecycle confirmation dialogs
@@ -67,6 +74,17 @@ export function TripDetailsPage() {
     () => (trip ? trip.days.flatMap((d) => d.stops) : []),
     [trip],
   );
+
+  if (!trip && (authLoading || !ready || (isAuthenticated && cloudSyncLoading))) {
+    return (
+      <div className="mx-auto flex min-h-[55dvh] max-w-xl items-center justify-center px-4">
+        <div className="flex items-center gap-3 rounded-2xl border border-border/80 bg-white px-6 py-4 shadow-card">
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-teal/30 border-t-teal" />
+          <span className="text-sm text-ink-muted">Loading itinerary...</span>
+        </div>
+      </div>
+    );
+  }
 
   if (!trip) {
     return (
@@ -157,14 +175,20 @@ export function TripDetailsPage() {
   const handleStartTrip = async () => {
     if (busyAction) return;
     setBusyAction('start');
-    await markTripStarted(trip.id);
-    setConfirmStart(false);
+    setActionError(null);
+    const res = await markTripStarted(trip.id);
     setBusyAction(null);
+    if (res.ok) {
+      setConfirmStart(false);
+    } else if (res.error) {
+      setActionError(res.error);
+    }
   };
 
   const handleCompleteTrip = async () => {
     if (busyAction) return;
     setBusyAction('complete');
+    setActionError(null);
     const review =
       reviewRating > 0 || reviewSummary.trim()
         ? {
@@ -173,17 +197,26 @@ export function TripDetailsPage() {
             submittedAt: new Date().toISOString(),
           }
         : undefined;
-    await markTripCompleted(trip.id, review);
-    setConfirmComplete(false);
+    const res = await markTripCompleted(trip.id, review);
     setBusyAction(null);
+    if (res.ok) {
+      setConfirmComplete(false);
+    } else if (res.error) {
+      setActionError(res.error);
+    }
   };
 
   const handleCancelTrip = async () => {
     if (busyAction) return;
     setBusyAction('cancel');
-    await markTripCancelled(trip.id, cancelReason.trim() || undefined);
-    setConfirmCancel(false);
+    setActionError(null);
+    const res = await markTripCancelled(trip.id, cancelReason.trim() || undefined);
     setBusyAction(null);
+    if (res.ok) {
+      setConfirmCancel(false);
+    } else if (res.error) {
+      setActionError(res.error);
+    }
   };
 
   return (
@@ -225,6 +258,27 @@ export function TripDetailsPage() {
           )}
         </div>
       </div>
+
+      {/* Offline Notice for Authenticated Cloud Trips */}
+      {isAuthenticated && !isOnline && (
+        <div
+          role="status"
+          className="mt-4 flex items-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900"
+        >
+          <WifiOff className="h-4 w-4 shrink-0" />
+          You are currently offline. Reconnect to save itinerary edits or lifecycle updates.
+        </div>
+      )}
+
+      {actionError && (
+        <div
+          role="alert"
+          className="mt-4 flex items-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700"
+        >
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{actionError}</span>
+        </div>
+      )}
 
       {/* Trip Control Centre Header */}
       <div className="mt-4 rounded-[28px] border border-border/80 bg-white p-5 shadow-card sm:p-7">

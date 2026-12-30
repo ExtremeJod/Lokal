@@ -1,5 +1,10 @@
 import { describe, expect, it, beforeEach } from 'vitest';
-import { buildLegacyImportPayload, cloudTripToSavedItinerary } from '../services/cloudTrips';
+import {
+  buildLegacyImportPayload,
+  cloudTripToSavedItinerary,
+  formatCloudError,
+  isStaleOrConflictError,
+} from '../services/cloudTrips';
 import { migrationManifest } from '../services/migrationManifest';
 import type { SavedItinerary } from '../types/travel';
 import type { ItineraryDayRow, ItineraryLocationRow, TripRow } from '../types/database';
@@ -180,5 +185,24 @@ describe('migrationManifest', () => {
     migrationManifest.markVerified('user-a', 'trip-1', 'cloud-trip-99');
     expect(migrationManifest.getEntry('user-a', 'trip-1')?.verifiedTripId).toBe('cloud-trip-99');
     expect(migrationManifest.getEntry('user-b', 'trip-1')?.verifiedTripId).toBeUndefined();
+  });
+});
+
+describe('Phase 7 cloud error classification & edge cases', () => {
+  it('classifies network, expired JWT, and concurrent transition conflicts accurately', () => {
+    expect(formatCloudError(new TypeError('Failed to fetch'))).toMatch(/network connection lost/i);
+    expect(formatCloudError({ code: 'PGRST301', message: 'JWT expired' })).toMatch(
+      /session has expired/i,
+    );
+    expect(
+      formatCloudError({ message: 'Invalid transition from "completed" to "cancelled".' }),
+    ).toMatch(/another device|cannot transition/i);
+    expect(
+      isStaleOrConflictError({
+        message: 'Invalid transition from "completed" to "cancelled".',
+      }),
+    ).toBe(true);
+    expect(isStaleOrConflictError({ code: 'PGRST116', message: '0 rows' })).toBe(true);
+    expect(isStaleOrConflictError(new TypeError('Failed to fetch'))).toBe(false);
   });
 });

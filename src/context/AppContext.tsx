@@ -25,10 +25,13 @@ import {
   createCloudTrip,
   deleteCloudTrip,
   fetchCloudTrips,
+  formatCloudError,
   importGuestTripToCloud,
+  isStaleOrConflictError,
   transitionCloudTripStatus,
   updateCloudLocationVisitStatus,
   updateCloudTrip,
+  type CloudActionResult,
   type GuestImportItemResult,
 } from '../services/cloudTrips';
 import { migrationManifest } from '../services/migrationManifest';
@@ -77,15 +80,15 @@ interface AppContextValue {
   updatePreferences: (patch: Partial<UserPreferences>) => Promise<void>;
   clearAllData: () => Promise<void>;
   tutorialDismissalState: TutorialDismissalState;
-  markTripStarted: (id: string) => Promise<void>;
-  markTripCompleted: (id: string, review?: TripReviewJson) => Promise<void>;
-  markTripCancelled: (id: string, reason?: string) => Promise<void>;
+  markTripStarted: (id: string) => Promise<CloudActionResult>;
+  markTripCompleted: (id: string, review?: TripReviewJson) => Promise<CloudActionResult>;
+  markTripCancelled: (id: string, reason?: string) => Promise<CloudActionResult>;
   toggleLocationVisited: (
     tripId: string,
     locationId: string,
     attractionId: string,
     nextStatus: 'pending' | 'visited',
-  ) => Promise<void>;
+  ) => Promise<CloudActionResult>;
   refreshCloudTrips: () => Promise<void>;
   importGuestTrips: (legacyIds: string[]) => Promise<GuestImportItemResult[]>;
   removeImportedGuestTripsLocally: (verifiedLegacyIds: string[]) => Promise<void>;
@@ -453,14 +456,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
 
       if (isAuthenticated && user) {
+        if (!isOnline) {
+          showToast('You are offline. Reconnect to save this trip to your account.');
+          return null;
+        }
         try {
           const created = await createCloudTrip(user.id, baseDraft);
           setCloudItineraries((prev) => [created, ...prev]);
           showToast(`Saved "${cleanName}"`);
           return created;
         } catch (err) {
-          const msg = err instanceof Error ? err.message : 'Failed to save trip.';
-          showToast(msg);
+          showToast(formatCloudError(err, 'Failed to save trip.'));
           return null;
         }
       }
@@ -478,7 +484,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       showToast(`Saved "${cleanName}"`);
       return newItinerary;
     },
-    [activeTrip, isAuthenticated, user, showToast],
+    [activeTrip, isAuthenticated, user, isOnline, showToast],
   );
 
   const getOrCreateSession = useCallback(
@@ -736,14 +742,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
 
       if (isAuthenticated && user) {
+        if (!isOnline) {
+          showToast('You are offline. Reconnect to save this trip to your account.');
+          return null;
+        }
         try {
           const created = await createCloudTrip(user.id, baseDraft);
           setCloudItineraries((prev) => [created, ...prev]);
           showToast(`Saved "${cleanName}"`);
           return created;
         } catch (err) {
-          const msg = err instanceof Error ? err.message : 'Failed to save trip.';
-          showToast(msg);
+          showToast(formatCloudError(err, 'Failed to save trip.'));
           return null;
         }
       }
@@ -761,7 +770,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       showToast(`Saved "${cleanName}"`);
       return newItinerary;
     },
-    [sessions, isAuthenticated, user, showToast],
+    [sessions, isAuthenticated, user, isOnline, showToast],
   );
 
   const updateSavedItinerary = useCallback(
@@ -775,6 +784,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
 
       if (isAuthenticated && user) {
+        if (!isOnline) {
+          showToast('You are offline. Reconnect to update this itinerary.');
+          return;
+        }
         try {
           const saved = await updateCloudTrip(user.id, sanitized);
           setCloudItineraries((prev) =>
@@ -784,8 +797,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           );
           showToast('Itinerary updated');
         } catch (err) {
-          const msg = err instanceof Error ? err.message : 'Failed to update itinerary.';
-          showToast(msg);
+          showToast(formatCloudError(err, 'Failed to update itinerary.'));
+          if (isStaleOrConflictError(err)) {
+            void refreshCloudTrips();
+          }
         }
         return;
       }
@@ -798,19 +813,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       );
       showToast('Itinerary updated');
     },
-    [isAuthenticated, user, showToast],
+    [isAuthenticated, user, isOnline, showToast, refreshCloudTrips],
   );
 
   const deleteSavedItinerary = useCallback(
     async (id: string) => {
       if (isAuthenticated && user) {
+        if (!isOnline) {
+          showToast('You are offline. Reconnect to delete this trip.');
+          return;
+        }
         try {
           await deleteCloudTrip(user.id, id);
           setCloudItineraries((prev) => prev.filter((item) => item.id !== id));
           showToast('Itinerary deleted');
         } catch (err) {
-          const msg = err instanceof Error ? err.message : 'Unable to delete trip.';
-          showToast(msg);
+          showToast(formatCloudError(err, 'Unable to delete trip.'));
+          if (isStaleOrConflictError(err)) {
+            void refreshCloudTrips();
+          }
         }
         return;
       }
@@ -819,29 +840,44 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setGuestItineraries((prev) => prev.filter((item) => item.id !== id));
       showToast('Itinerary deleted');
     },
-    [isAuthenticated, user, showToast],
+    [isAuthenticated, user, isOnline, showToast, refreshCloudTrips],
   );
 
   /** Mark a saved trip as started (Ongoing) */
   const markTripStarted = useCallback(
-    async (id: string) => {
+    async (id: string): Promise<CloudActionResult> => {
       if (isAuthenticated && user) {
+        if (!isOnline) {
+          const msg = 'You are offline. Reconnect to start this trip.';
+          showToast(msg);
+          return { ok: false, error: msg };
+        }
         try {
           const refreshed = await transitionCloudTripStatus(user.id, id, 'ongoing');
           setCloudItineraries((prev) => prev.map((item) => (item.id === id ? refreshed : item)));
           showToast(`Started "${refreshed.name}"`);
+          return { ok: true };
         } catch (err) {
-          const msg = err instanceof Error ? err.message : 'Unable to start trip.';
+          const msg = formatCloudError(err, 'Unable to start trip.');
           showToast(msg);
+          if (isStaleOrConflictError(err)) {
+            void refreshCloudTrips();
+          }
+          return { ok: false, error: msg };
         }
-        return;
       }
 
       const trip = guestItineraries.find((i) => i.id === id);
-      if (!trip) return;
-      if (trip.status === 'completed' || trip.status === 'cancelled' || trip.status === 'in_progress' || trip.status === 'ongoing') {
-        showToast('Only upcoming trips can be started');
-        return;
+      if (!trip) return { ok: false, error: 'Trip not found.' };
+      if (
+        trip.status === 'completed' ||
+        trip.status === 'cancelled' ||
+        trip.status === 'in_progress' ||
+        trip.status === 'ongoing'
+      ) {
+        const msg = 'Only upcoming trips can be started.';
+        showToast(msg);
+        return { ok: false, error: msg };
       }
       const updated: SavedItinerary = {
         ...trip,
@@ -852,14 +888,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await lokalStore.saveItinerary(updated);
       setGuestItineraries((prev) => prev.map((item) => (item.id === id ? updated : item)));
       showToast(`Started "${trip.name}"`);
+      return { ok: true };
     },
-    [isAuthenticated, user, guestItineraries, showToast],
+    [isAuthenticated, user, isOnline, guestItineraries, showToast, refreshCloudTrips],
   );
 
   /** Mark a saved trip as completed */
   const markTripCompleted = useCallback(
-    async (id: string, review?: TripReviewJson) => {
+    async (id: string, review?: TripReviewJson): Promise<CloudActionResult> => {
       if (isAuthenticated && user) {
+        if (!isOnline) {
+          const msg = 'You are offline. Reconnect to complete this trip.';
+          showToast(msg);
+          return { ok: false, error: msg };
+        }
         try {
           const refreshed = await transitionCloudTripStatus(
             user.id,
@@ -870,18 +912,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           );
           setCloudItineraries((prev) => prev.map((item) => (item.id === id ? refreshed : item)));
           showToast(`Completed "${refreshed.name}"`);
+          return { ok: true };
         } catch (err) {
-          const msg = err instanceof Error ? err.message : 'Unable to complete trip.';
+          const msg = formatCloudError(err, 'Unable to complete trip.');
           showToast(msg);
+          if (isStaleOrConflictError(err)) {
+            void refreshCloudTrips();
+          }
+          return { ok: false, error: msg };
         }
-        return;
       }
 
       const trip = guestItineraries.find((i) => i.id === id);
-      if (!trip) return;
+      if (!trip) return { ok: false, error: 'Trip not found.' };
       if (trip.status !== 'in_progress' && trip.status !== 'ongoing') {
-        showToast('Only ongoing trips can be completed');
-        return;
+        const msg = 'Only ongoing trips can be completed.';
+        showToast(msg);
+        return { ok: false, error: msg };
       }
       const updated: SavedItinerary = {
         ...trip,
@@ -893,30 +940,41 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await lokalStore.saveItinerary(updated);
       setGuestItineraries((prev) => prev.map((item) => (item.id === id ? updated : item)));
       showToast(`Completed "${trip.name}"`);
+      return { ok: true };
     },
-    [isAuthenticated, user, guestItineraries, showToast],
+    [isAuthenticated, user, isOnline, guestItineraries, showToast, refreshCloudTrips],
   );
 
   /** Mark a saved trip as cancelled (permanent outcome, distinct from completed) */
   const markTripCancelled = useCallback(
-    async (id: string, reason?: string) => {
+    async (id: string, reason?: string): Promise<CloudActionResult> => {
       if (isAuthenticated && user) {
+        if (!isOnline) {
+          const msg = 'You are offline. Reconnect to cancel this trip.';
+          showToast(msg);
+          return { ok: false, error: msg };
+        }
         try {
           const refreshed = await transitionCloudTripStatus(user.id, id, 'cancelled', reason);
           setCloudItineraries((prev) => prev.map((item) => (item.id === id ? refreshed : item)));
           showToast(`Cancelled "${refreshed.name}"`);
+          return { ok: true };
         } catch (err) {
-          const msg = err instanceof Error ? err.message : 'Unable to cancel trip.';
+          const msg = formatCloudError(err, 'Unable to cancel trip.');
           showToast(msg);
+          if (isStaleOrConflictError(err)) {
+            void refreshCloudTrips();
+          }
+          return { ok: false, error: msg };
         }
-        return;
       }
 
       const trip = guestItineraries.find((i) => i.id === id);
-      if (!trip) return;
+      if (!trip) return { ok: false, error: 'Trip not found.' };
       if (trip.status === 'completed' || trip.status === 'cancelled') {
-        showToast(`Trip is already permanently ${trip.status}`);
-        return;
+        const msg = `Trip is already permanently ${trip.status}.`;
+        showToast(msg);
+        return { ok: false, error: msg };
       }
       const prevStatus: 'upcoming' | 'ongoing' =
         trip.status === 'in_progress' || trip.status === 'ongoing' ? 'ongoing' : 'upcoming';
@@ -931,8 +989,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await lokalStore.saveItinerary(updated);
       setGuestItineraries((prev) => prev.map((item) => (item.id === id ? updated : item)));
       showToast(`Cancelled "${trip.name}"`);
+      return { ok: true };
     },
-    [isAuthenticated, user, guestItineraries, showToast],
+    [isAuthenticated, user, isOnline, guestItineraries, showToast, refreshCloudTrips],
   );
 
   /** Toggle an individual itinerary location visited/pending (never auto-completes trip) */
@@ -942,8 +1001,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       locationId: string,
       attractionId: string,
       nextStatus: 'pending' | 'visited',
-    ) => {
+    ): Promise<CloudActionResult> => {
       if (isAuthenticated && user) {
+        if (!isOnline) {
+          const msg = 'You are offline. Reconnect to update stop progress.';
+          showToast(msg);
+          return { ok: false, error: msg };
+        }
         try {
           const updatedLoc = await updateCloudLocationVisitStatus(user.id, locationId, nextStatus);
           setCloudItineraries((prev) =>
@@ -972,18 +1036,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             }),
           );
           showToast(nextStatus === 'visited' ? 'Marked as visited' : 'Marked as not visited');
+          return { ok: true };
         } catch (err) {
-          const msg = err instanceof Error ? err.message : 'Unable to update stop progress.';
+          const msg = formatCloudError(err, 'Unable to update stop progress.');
           showToast(msg);
+          if (isStaleOrConflictError(err)) {
+            void refreshCloudTrips();
+          }
+          return { ok: false, error: msg };
         }
-        return;
       }
 
       const trip = guestItineraries.find((i) => i.id === tripId);
-      if (!trip) return;
+      if (!trip) return { ok: false, error: 'Trip not found.' };
       if (trip.status === 'completed' || trip.status === 'cancelled') {
-        showToast('Completed and cancelled trips are read-only');
-        return;
+        const msg = 'Completed and cancelled trips are read-only.';
+        showToast(msg);
+        return { ok: false, error: msg };
       }
       const visitedSet = new Set(trip.visitedAttractionIds ?? []);
       if (nextStatus === 'visited') visitedSet.add(attractionId);
@@ -1006,8 +1075,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await lokalStore.saveItinerary(updated);
       setGuestItineraries((prev) => prev.map((item) => (item.id === tripId ? updated : item)));
       showToast(nextStatus === 'visited' ? 'Marked as visited' : 'Marked as not visited');
+      return { ok: true };
     },
-    [isAuthenticated, user, guestItineraries, showToast],
+    [isAuthenticated, user, isOnline, guestItineraries, showToast, refreshCloudTrips],
   );
 
   /** Explicitly import selected guest IndexedDB trips into authenticated Supabase account */
