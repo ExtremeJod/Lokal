@@ -21,3 +21,4 @@ coverage/
 npm-debug.log*
 .DS_Store
 Thumbs.db
+.PHASE1_REVIEW.md
