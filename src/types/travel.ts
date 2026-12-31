@@ -123,6 +123,8 @@ export interface ActiveTrip {
 
 export interface ScheduledStop {
   id: string;
+  /** Original client/legacy stop identifier preserved across cloud sync */
+  legacyStopId?: string;
   attractionId: string;
   startTimeEstimate: string; // e.g. "09:30"
   durationMinutes: number;
@@ -206,6 +208,8 @@ export interface SavedItinerary {
   };
   /** Where this record originates */
   source?: 'local' | 'cloud';
+  /** Monotonic optimistic-concurrency version from PostgreSQL public.trips.version */
+  version?: number;
   /** Original IndexedDB ID if imported into cloud */
   legacyId?: string;
   isSampleEstimate: boolean;

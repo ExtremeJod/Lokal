@@ -182,6 +182,7 @@ export interface Database {
           imported_at: string | null;
           migration_verified_at: string | null;
           migration_checksum: string | null;
+          version: number;
           created_at: string;
           updated_at: string;
         };
@@ -389,6 +390,20 @@ export interface Database {
       };
       import_legacy_trip: {
         Args: {
+          p_payload: Json;
+        };
+        Returns: Json;
+      };
+      create_cloud_trip: {
+        Args: {
+          p_payload: Json;
+        };
+        Returns: Json;
+      };
+      update_cloud_trip: {
+        Args: {
+          p_trip_id: string;
+          p_expected_version: number;
           p_payload: Json;
         };
         Returns: Json;
