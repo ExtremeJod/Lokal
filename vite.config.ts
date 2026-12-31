@@ -90,6 +90,8 @@ export default defineConfig({
           react: ['react', 'react-dom', 'react-router-dom'],
           motion: ['framer-motion'],
           icons: ['lucide-react'],
+          supabase: ['@supabase/supabase-js'],
+          catalog: ['./src/data/attractions', './src/data/destinations'],
         },
       },
     },
