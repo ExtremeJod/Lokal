@@ -799,7 +799,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         } catch (err) {
           showToast(formatCloudError(err, 'Failed to update itinerary.'));
           if (isStaleOrConflictError(err)) {
-            void refreshCloudTrips();
+            await refreshCloudTrips();
           }
         }
         return;
@@ -1022,10 +1022,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   visitedAt: updatedLoc.visited_at ? Date.parse(updatedLoc.visited_at) : undefined,
                 },
               };
-              const visitedSet = new Set(trip.visitedAttractionIds ?? []);
-              if (attractionId) {
-                if (nextStatus === 'visited') visitedSet.add(attractionId);
-                else visitedSet.delete(attractionId);
+              const visitedSet = new Set<string>();
+              for (const entry of Object.values(nextProgress)) {
+                if (entry.status === 'visited' && entry.attractionId) {
+                  visitedSet.add(entry.attractionId);
+                }
               }
               return {
                 ...trip,

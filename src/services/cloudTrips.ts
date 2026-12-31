@@ -4,7 +4,6 @@ import { migrationManifest } from './migrationManifest';
 import type {
   AttractionMetadataJson,
   CloudTripStatus,
-  Database,
   ItineraryDayRow,
   ItineraryLocationRow,
   Json,
@@ -20,10 +19,8 @@ import type {
   TripLocationProgress,
 } from '../types/travel';
 
-type TripInsert = Database['public']['Tables']['trips']['Insert'];
-type TripUpdate = Database['public']['Tables']['trips']['Update'];
-type DayInsert = Database['public']['Tables']['itinerary_days']['Insert'];
-type LocationInsert = Database['public']['Tables']['itinerary_locations']['Insert'];
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function buildAttractionMetadata(attraction: Attraction): AttractionMetadataJson {
   const meta: AttractionMetadataJson = {};
@@ -131,6 +128,7 @@ export function cloudTripToSavedItinerary(
     );
     const stops: ScheduledStop[] = dayLocs.map((loc) => ({
       id: loc.id,
+      legacyStopId: loc.legacy_stop_id ?? undefined,
       attractionId: loc.attraction_id ?? loc.location_name,
       startTimeEstimate: loc.start_time_estimate ?? '09:00',
       durationMinutes: loc.duration_minutes ?? 60,
@@ -183,6 +181,7 @@ export function cloudTripToSavedItinerary(
     cancellationReason: trip.cancellation_reason ?? undefined,
     tripReview: reviewObj,
     source: 'cloud',
+    version: trip.version,
     legacyId: trip.legacy_id ?? undefined,
     isSampleEstimate: trip.is_sample_estimate,
   };
@@ -407,320 +406,165 @@ export async function fetchSingleCloudTrip(
   );
 }
 
-export async function createCloudTrip(
-  userId: string,
+/**
+ * Pure builder: constructs the JSONB payload for atomic PostgreSQL RPCs
+ * public.create_cloud_trip(p_payload) and public.update_cloud_trip(p_trip_id, p_expected_version, p_payload).
+ *
+ * Stable stop identity rules:
+ * - Existing cloud stops carry their PostgreSQL `itinerary_locations.id` UUID (and optional `legacyStopId`)
+ *   so updates reconcile them in place and preserve `status` + `visited_at` independently per stop.
+ * - Newly added stops (with client-generated `stop-*` IDs) send `id: null` so PostgreSQL creates a new
+ *   row starting in `status = 'pending'`, `visited_at = null`.
+ * - Removed stops are omitted from the payload and deleted inside the same transaction.
+ */
+export function buildCloudTripRpcPayload(
   itinerary: Omit<SavedItinerary, 'id' | 'createdAt' | 'updatedAt'>,
-): Promise<SavedItinerary> {
-  const client = getSupabaseClient();
-  const tripPayload: TripInsert = {
-    user_id: userId,
-    title: itinerary.name.trim().slice(0, 120) || `${itinerary.destinationName} Trip`,
-    start_location: itinerary.startingLocation?.trim().slice(0, 120) || null,
-    state_id: itinerary.stateId,
-    state_name: itinerary.stateName,
-    region_type: itinerary.regionType,
-    destination_id: itinerary.destinationId,
-    destination_name: itinerary.destinationName,
-    start_date: itinerary.arrivalDate,
-    end_date: itinerary.departureDate,
-    duration_days: itinerary.durationDays,
-    travellers: itinerary.travellers,
-    accommodation: itinerary.accommodation?.trim().slice(0, 150) || null,
-    transport_mode: itinerary.transportMode,
-    travel_pace: itinerary.pace,
-    status: 'upcoming',
-    is_sample_estimate: itinerary.isSampleEstimate,
-  };
+): Record<string, Json> {
+  const shortlistedSet = new Set(itinerary.shortlistedAttractionIds);
+  const scheduledAttrIds = new Set<string>();
 
-  const { data: createdTrip, error: tripErr } = await client
-    .from('trips')
-    .insert(tripPayload)
-    .select('*')
-    .single();
-  if (tripErr) throw tripErr;
-
-  const dayRows: DayInsert[] = itinerary.days.map((day) => ({
-    trip_id: createdTrip.id,
-    user_id: userId,
-    day_number: day.dayNumber,
-    day_date: day.date,
-    theme_zone: day.themeZone ?? '',
-    meal_breaks: {
+  const daysPayload: Json[] = itinerary.days.map((day) => ({
+    dayNumber: day.dayNumber,
+    date: day.date,
+    themeZone: day.themeZone ?? '',
+    mealBreaks: {
       ...(day.mealBreaks?.lunchEstimate ? { lunchEstimate: day.mealBreaks.lunchEstimate } : {}),
       ...(day.mealBreaks?.dinnerEstimate ? { dinnerEstimate: day.mealBreaks.dinnerEstimate } : {}),
     },
-  }));
-
-  let insertedDays: ItineraryDayRow[] = [];
-  if (dayRows.length > 0) {
-    const { data: dData, error: dErr } = await client
-      .from('itinerary_days')
-      .insert(dayRows)
-      .select('*');
-    if (dErr) throw dErr;
-    insertedDays = dData ?? [];
-  }
-
-  const dayIdByNumber = new Map<number, string>(insertedDays.map((d) => [d.day_number, d.id]));
-  const shortlistedSet = new Set(itinerary.shortlistedAttractionIds);
-  const scheduledAttrIds = new Set<string>();
-  const locRows: LocationInsert[] = [];
-
-  for (const day of itinerary.days) {
-    const dayId = dayIdByNumber.get(day.dayNumber);
-    if (!dayId) continue;
-    day.stops.forEach((stop, idx) => {
+    stops: day.stops.map((stop) => {
       scheduledAttrIds.add(stop.attractionId);
       const snap = buildLocationSnapshot(stop.attractionId);
-      locRows.push({
-        trip_id: createdTrip.id,
-        itinerary_day_id: dayId,
-        user_id: userId,
-        attraction_id: stop.attractionId,
-        location_name: snap.locationName,
+      const stableUuid = UUID_REGEX.test(stop.id) ? stop.id : null;
+      return {
+        id: stableUuid,
+        legacyStopId: stop.legacyStopId ?? null,
+        attractionId: stop.attractionId,
+        locationName: snap.locationName,
         description: snap.description,
         category: snap.category,
         area: snap.area,
         zone: snap.zone,
-        image_url: snap.imageUrl,
+        imageUrl: snap.imageUrl,
         latitude: snap.latitude,
         longitude: snap.longitude,
-        start_time_estimate: stop.startTimeEstimate ?? null,
-        duration_minutes: Math.max(1, Math.min(1440, Math.round(stop.durationMinutes || 60))),
-        travel_time_from_prev_minutes: stop.travelTimeFromPrevMinutes ?? null,
+        startTimeEstimate: stop.startTimeEstimate ?? null,
+        durationMinutes: Math.max(1, Math.min(1440, Math.round(stop.durationMinutes || 60))),
+        travelTimeFromPrevMinutes:
+          stop.travelTimeFromPrevMinutes !== undefined
+            ? Math.max(0, Math.min(1440, Math.round(stop.travelTimeFromPrevMinutes)))
+            : null,
         notes: stop.notes ?? null,
-        sequence_order: idx,
-        is_shortlisted: shortlistedSet.has(stop.attractionId),
-        status: 'pending',
-        visited_at: null,
-        attraction_metadata: snap.attractionMetadata,
-      });
-    });
-  }
+        isShortlisted: shortlistedSet.has(stop.attractionId),
+        attractionMetadata: snap.attractionMetadata,
+      };
+    }),
+  }));
 
-  let unschedIdx = 0;
   const unschedSeen = new Set<string>();
+  const unscheduledPayload: Json[] = [];
   for (const attrId of itinerary.shortlistedAttractionIds) {
     if (!attrId || scheduledAttrIds.has(attrId) || unschedSeen.has(attrId)) continue;
     unschedSeen.add(attrId);
     const snap = buildLocationSnapshot(attrId);
-    locRows.push({
-      trip_id: createdTrip.id,
-      itinerary_day_id: null,
-      user_id: userId,
-      attraction_id: attrId,
-      location_name: snap.locationName,
+    unscheduledPayload.push({
+      attractionId: attrId,
+      locationName: snap.locationName,
       description: snap.description,
       category: snap.category,
       area: snap.area,
       zone: snap.zone,
-      image_url: snap.imageUrl,
+      imageUrl: snap.imageUrl,
       latitude: snap.latitude,
       longitude: snap.longitude,
-      duration_minutes: snap.durationMinutes,
-      sequence_order: unschedIdx++,
-      is_shortlisted: true,
-      status: 'pending',
-      visited_at: null,
-      attraction_metadata: snap.attractionMetadata,
+      durationMinutes: snap.durationMinutes,
+      isShortlisted: true,
+      attractionMetadata: snap.attractionMetadata,
     });
   }
 
-  let insertedLocs: ItineraryLocationRow[] = [];
-  if (locRows.length > 0) {
-    const { data: lData, error: lErr } = await client
-      .from('itinerary_locations')
-      .insert(locRows)
-      .select('*');
-    if (lErr) throw lErr;
-    insertedLocs = lData ?? [];
-  }
+  return {
+    title: itinerary.name.trim().slice(0, 120) || `${itinerary.destinationName} Trip`,
+    startLocation: itinerary.startingLocation?.trim().slice(0, 120) || null,
+    stateId: itinerary.stateId,
+    stateName: itinerary.stateName,
+    regionType: itinerary.regionType,
+    destinationId: itinerary.destinationId,
+    destinationName: itinerary.destinationName,
+    startDate: itinerary.arrivalDate,
+    endDate: itinerary.departureDate,
+    durationDays: itinerary.durationDays,
+    travellers: itinerary.travellers,
+    accommodation: itinerary.accommodation?.trim().slice(0, 150) || null,
+    transportMode: itinerary.transportMode,
+    travelPace: itinerary.pace,
+    isSampleEstimate: Boolean(itinerary.isSampleEstimate),
+    days: daysPayload,
+    unscheduledLocations: unscheduledPayload,
+  };
+}
 
-  return cloudTripToSavedItinerary(createdTrip, insertedDays, insertedLocs);
+function parseCloudTripRpcResponse(data: unknown): SavedItinerary {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Invalid response from cloud trip RPC.');
+  }
+  const obj = data as {
+    trip?: TripRow;
+    days?: ItineraryDayRow[];
+    locations?: ItineraryLocationRow[];
+  };
+  if (!obj.trip || !Array.isArray(obj.days) || !Array.isArray(obj.locations)) {
+    throw new Error('Incomplete trip snapshot returned by cloud trip RPC.');
+  }
+  return cloudTripToSavedItinerary(obj.trip, obj.days, obj.locations);
 }
 
 /**
- * Updates an active ('upcoming' or 'ongoing') cloud trip, reconciling days and locations
- * while preserving existing visit progress (status / visited_at) and respecting RLS day bounds.
+ * Atomically creates a trip, its itinerary days, and all scheduled/unscheduled
+ * locations in a single PostgreSQL transaction via public.create_cloud_trip().
  */
-export async function updateCloudTrip(
-  userId: string,
-  itinerary: SavedItinerary,
+export async function createCloudTrip(
+  _userId: string,
+  itinerary: Omit<SavedItinerary, 'id' | 'createdAt' | 'updatedAt'>,
 ): Promise<SavedItinerary> {
   const client = getSupabaseClient();
+  const payload = buildCloudTripRpcPayload(itinerary);
+  const { data, error } = await client.rpc('create_cloud_trip', {
+    p_payload: payload,
+  });
+  if (error) throw error;
+  return parseCloudTripRpcResponse(data);
+}
 
-  // Fetch existing locations first so we preserve visit status/timestamps across day edits
-  const { data: prevLocs, error: prevLocErr } = await client
-    .from('itinerary_locations')
-    .select('*')
-    .eq('trip_id', itinerary.id)
-    .eq('user_id', userId);
-  if (prevLocErr) throw prevLocErr;
-
-  const prevVisitByAttr = new Map<
-    string,
-    { status: LocationVisitStatus; visited_at: string | null }
-  >();
-  for (const loc of prevLocs ?? []) {
-    if (loc.attraction_id && loc.status === 'visited') {
-      prevVisitByAttr.set(loc.attraction_id, {
-        status: loc.status,
-        visited_at: loc.visited_at,
-      });
-    }
+/**
+ * Atomically updates an active ('upcoming' or 'ongoing') cloud trip with
+ * optimistic concurrency protection (expected version check under FOR UPDATE lock)
+ * and stable location-ID visit-progress preservation via public.update_cloud_trip().
+ */
+export async function updateCloudTrip(
+  _userId: string,
+  itinerary: SavedItinerary,
+): Promise<SavedItinerary> {
+  const expectedVersion = itinerary.version;
+  if (
+    typeof expectedVersion !== 'number' ||
+    !Number.isInteger(expectedVersion) ||
+    expectedVersion < 1
+  ) {
+    throw {
+      code: '40001',
+      message: 'stale_trip_version: Missing or invalid trip version.',
+    };
   }
 
-  // Delete days that would exceed the new durationDays BEFORE updating trips (safe for shrink)
-  const { error: pruneDaysErr } = await client
-    .from('itinerary_days')
-    .delete()
-    .eq('trip_id', itinerary.id)
-    .eq('user_id', userId)
-    .gt('day_number', itinerary.durationDays);
-  if (pruneDaysErr) throw pruneDaysErr;
-
-  const tripPatch: TripUpdate = {
-    title: itinerary.name.trim().slice(0, 120) || `${itinerary.destinationName} Trip`,
-    start_location: itinerary.startingLocation?.trim().slice(0, 120) || null,
-    state_id: itinerary.stateId,
-    state_name: itinerary.stateName,
-    region_type: itinerary.regionType,
-    destination_id: itinerary.destinationId,
-    destination_name: itinerary.destinationName,
-    start_date: itinerary.arrivalDate,
-    end_date: itinerary.departureDate,
-    duration_days: itinerary.durationDays,
-    travellers: itinerary.travellers,
-    accommodation: itinerary.accommodation?.trim().slice(0, 150) || null,
-    transport_mode: itinerary.transportMode,
-    travel_pace: itinerary.pace,
-    is_sample_estimate: itinerary.isSampleEstimate,
-  };
-
-  const { data: updatedTrip, error: tripErr } = await client
-    .from('trips')
-    .update(tripPatch)
-    .eq('id', itinerary.id)
-    .eq('user_id', userId)
-    .select('*')
-    .single();
-  if (tripErr) throw tripErr;
-
-  // Replace days & locations cleanly within active trip bounds
-  const { error: delLocsErr } = await client
-    .from('itinerary_locations')
-    .delete()
-    .eq('trip_id', itinerary.id)
-    .eq('user_id', userId);
-  if (delLocsErr) throw delLocsErr;
-
-  const { error: delDaysErr } = await client
-    .from('itinerary_days')
-    .delete()
-    .eq('trip_id', itinerary.id)
-    .eq('user_id', userId);
-  if (delDaysErr) throw delDaysErr;
-
-  const dayRows: DayInsert[] = itinerary.days.map((day) => ({
-    trip_id: itinerary.id,
-    user_id: userId,
-    day_number: day.dayNumber,
-    day_date: day.date,
-    theme_zone: day.themeZone ?? '',
-    meal_breaks: {
-      ...(day.mealBreaks?.lunchEstimate ? { lunchEstimate: day.mealBreaks.lunchEstimate } : {}),
-      ...(day.mealBreaks?.dinnerEstimate ? { dinnerEstimate: day.mealBreaks.dinnerEstimate } : {}),
-    },
-  }));
-
-  let insertedDays: ItineraryDayRow[] = [];
-  if (dayRows.length > 0) {
-    const { data: dData, error: dErr } = await client
-      .from('itinerary_days')
-      .insert(dayRows)
-      .select('*');
-    if (dErr) throw dErr;
-    insertedDays = dData ?? [];
-  }
-
-  const dayIdByNumber = new Map<number, string>(insertedDays.map((d) => [d.day_number, d.id]));
-  const shortlistedSet = new Set(itinerary.shortlistedAttractionIds);
-  const scheduledAttrIds = new Set<string>();
-  const locRows: LocationInsert[] = [];
-
-  for (const day of itinerary.days) {
-    const dayId = dayIdByNumber.get(day.dayNumber);
-    if (!dayId) continue;
-    day.stops.forEach((stop, idx) => {
-      scheduledAttrIds.add(stop.attractionId);
-      const snap = buildLocationSnapshot(stop.attractionId);
-      const prevVisit = prevVisitByAttr.get(stop.attractionId);
-      locRows.push({
-        trip_id: itinerary.id,
-        itinerary_day_id: dayId,
-        user_id: userId,
-        attraction_id: stop.attractionId,
-        location_name: snap.locationName,
-        description: snap.description,
-        category: snap.category,
-        area: snap.area,
-        zone: snap.zone,
-        image_url: snap.imageUrl,
-        latitude: snap.latitude,
-        longitude: snap.longitude,
-        start_time_estimate: stop.startTimeEstimate ?? null,
-        duration_minutes: Math.max(1, Math.min(1440, Math.round(stop.durationMinutes || 60))),
-        travel_time_from_prev_minutes: stop.travelTimeFromPrevMinutes ?? null,
-        notes: stop.notes ?? null,
-        sequence_order: idx,
-        is_shortlisted: shortlistedSet.has(stop.attractionId),
-        status: prevVisit?.status ?? 'pending',
-        visited_at: prevVisit?.visited_at ?? null,
-        attraction_metadata: snap.attractionMetadata,
-      });
-    });
-  }
-
-  let unschedIdx = 0;
-  const unschedSeen = new Set<string>();
-  for (const attrId of itinerary.shortlistedAttractionIds) {
-    if (!attrId || scheduledAttrIds.has(attrId) || unschedSeen.has(attrId)) continue;
-    unschedSeen.add(attrId);
-    const snap = buildLocationSnapshot(attrId);
-    const prevVisit = prevVisitByAttr.get(attrId);
-    locRows.push({
-      trip_id: itinerary.id,
-      itinerary_day_id: null,
-      user_id: userId,
-      attraction_id: attrId,
-      location_name: snap.locationName,
-      description: snap.description,
-      category: snap.category,
-      area: snap.area,
-      zone: snap.zone,
-      image_url: snap.imageUrl,
-      latitude: snap.latitude,
-      longitude: snap.longitude,
-      duration_minutes: snap.durationMinutes,
-      sequence_order: unschedIdx++,
-      is_shortlisted: true,
-      status: prevVisit?.status ?? 'pending',
-      visited_at: prevVisit?.visited_at ?? null,
-      attraction_metadata: snap.attractionMetadata,
-    });
-  }
-
-  let insertedLocs: ItineraryLocationRow[] = [];
-  if (locRows.length > 0) {
-    const { data: lData, error: lErr } = await client
-      .from('itinerary_locations')
-      .insert(locRows)
-      .select('*');
-    if (lErr) throw lErr;
-    insertedLocs = lData ?? [];
-  }
-
-  return cloudTripToSavedItinerary(updatedTrip, insertedDays, insertedLocs);
+  const client = getSupabaseClient();
+  const payload = buildCloudTripRpcPayload(itinerary);
+  const { data, error } = await client.rpc('update_cloud_trip', {
+    p_trip_id: itinerary.id,
+    p_expected_version: expectedVersion,
+    p_payload: payload,
+  });
+  if (error) throw error;
+  return parseCloudTripRpcResponse(data);
 }
 
 export interface CloudActionResult {
@@ -740,8 +584,9 @@ function extractErrorDetails(err: unknown): { code: string; message: string } {
 export function isStaleOrConflictError(err: unknown): boolean {
   const { code, message } = extractErrorDetails(err);
   return (
+    code === '40001' ||
     code === 'PGRST116' ||
-    /invalid_status_transition|invalid transition|already in status|trip_not_found|0 rows|JSON object requested, multiple \(or no\) rows/i.test(
+    /stale_trip_version|trip_not_editable|invalid_status_transition|invalid transition|already in status|trip_not_found|0 rows|JSON object requested, multiple \(or no\) rows/i.test(
       message,
     )
   );
@@ -757,6 +602,12 @@ export function formatCloudError(err: unknown, fallback = 'Unable to save change
   }
   if (code === 'PGRST301' || /jwt expired|not_authenticated|invalid jwt|unauthorized/i.test(message)) {
     return 'Your session has expired. Please sign in again.';
+  }
+  if (code === '40001' || /stale_trip_version/i.test(message)) {
+    return 'Newer changes exist from another device or session. The latest version of this itinerary has been loaded.';
+  }
+  if (/trip_not_editable/i.test(message)) {
+    return 'This trip can no longer be edited because its status changed. The latest version has been loaded.';
   }
   if (/invalid_status_transition|invalid transition|already in status/i.test(message)) {
     return 'This trip status was already changed on another device or cannot transition that way. Syncing latest status.';
