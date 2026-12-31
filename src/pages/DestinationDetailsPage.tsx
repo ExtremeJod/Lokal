@@ -66,27 +66,27 @@ export function DestinationDetailsPage() {
       </Link>
 
       {/* Cover Hero Card */}
-      <div className="overflow-hidden rounded-[28px] border border-border/80 bg-white shadow-card">
+      <div className="overflow-hidden rounded-2xl border border-border/90 bg-white shadow-card">
         <div className="relative">
           <DestinationImage
             src={destination.coverImage}
             alt={`${destination.name}, ${destination.stateName}`}
             destinationId={destination.id}
             priority
-            className="aspect-[16/9] max-h-[420px] w-full"
+            className="aspect-[16/9] max-h-[440px] w-full"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-ink/70 via-ink/20 to-transparent" />
-          <div className="absolute inset-x-0 bottom-0 p-5 sm:p-8">
-            <span className="inline-flex items-center gap-1 rounded-full bg-white/92 px-3 py-1 text-xs font-medium text-ink backdrop-blur">
-              <MapPin className="h-3.5 w-3.5 text-teal" />
+          <div className="absolute inset-0 bg-gradient-to-t from-ink/75 via-ink/20 to-transparent" />
+          <div className="absolute inset-x-0 bottom-0 p-6 sm:p-9">
+            <span className="inline-flex items-center gap-1.5 rounded-sm bg-white/94 px-3 py-1 text-[11px] font-semibold tracking-[0.14em] text-ink uppercase backdrop-blur">
+              <MapPin className="h-3.5 w-3.5 text-terracotta" />
               {destination.regionType === 'Union Territory'
                 ? `${destination.stateName} (Union Territory)`
                 : destination.stateName}
             </span>
-            <h1 className="mt-2.5 font-serif text-3xl font-medium tracking-[-0.02em] text-white sm:text-5xl">
+            <h1 className="mt-3 font-serif text-4xl font-medium tracking-[-0.015em] text-white sm:text-5xl lg:text-6xl">
               {destination.name}
             </h1>
-            <p className="mt-1.5 max-w-2xl text-sm text-white/90 sm:text-base">
+            <p className="mt-2 max-w-2xl text-sm text-white/90 sm:text-base">
               {destination.tagline}
             </p>
           </div>
@@ -120,27 +120,40 @@ export function DestinationDetailsPage() {
             </div>
 
             <div>
-              <h2 className="text-base font-semibold text-ink">Best-known attractions</h2>
-              <div className="mt-3 space-y-2.5">
+              <h2 className="editorial-heading text-sm text-ink">
+                Best-known <span className="text-terracotta">Attractions</span>
+              </h2>
+              <div className="mt-3.5 space-y-3">
                 {attractions.slice(0, 4).map((place) => (
                   <div
                     key={place.id}
-                    className="space-y-2.5 rounded-2xl border border-border/70 bg-surface/60 p-3.5"
+                    className="space-y-3 rounded-xl border border-border/80 bg-surface/55 p-3.5 transition hover:border-sand-dark hover:bg-white"
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <p className="text-sm font-semibold text-ink">{place.name}</p>
-                          <CategoryBadge category={place.category} />
+                    <div className="flex items-start gap-3.5">
+                      <DestinationImage
+                        src={place.image}
+                        alt={place.name}
+                        destinationId={destination.id}
+                        category={place.category}
+                        className="h-18 w-24 shrink-0 rounded-lg border border-border/70 sm:h-20 sm:w-28"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-serif text-lg leading-snug font-medium text-ink">
+                              {place.name}
+                            </p>
+                            <CategoryBadge category={place.category} />
+                          </div>
+                          <span className="inline-flex shrink-0 items-center gap-1 text-xs text-ink-soft tabular-nums">
+                            <Clock className="h-3.5 w-3.5" />
+                            {formatDurationMinutes(place.estimatedDurationMinutes)}
+                          </span>
                         </div>
                         <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-muted">
                           {place.description}
                         </p>
                       </div>
-                      <span className="inline-flex shrink-0 items-center gap-1 text-xs text-ink-soft tabular-nums">
-                        <Clock className="h-3.5 w-3.5" />
-                        {formatDurationMinutes(place.estimatedDurationMinutes)}
-                      </span>
                     </div>
                     <AttractionPracticalDetails
                       attraction={place}

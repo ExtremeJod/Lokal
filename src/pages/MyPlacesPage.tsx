@@ -93,12 +93,13 @@ export function MyPlacesPage() {
   return (
     <div className="mx-auto max-w-5xl px-4 pt-6 sm:px-6 sm:pt-10 lg:px-8">
       {/* Top Header with Prominent Plan a Trip CTA */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-4 border-b border-border/80 pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="font-serif text-3xl font-medium tracking-[-0.02em] text-ink sm:text-4xl">
+          <p className="font-script text-xl text-terracotta">Your Travel Dossier</p>
+          <h1 className="mt-0.5 font-serif text-4xl font-medium tracking-[-0.015em] text-ink sm:text-[2.75rem]">
             My Places
           </h1>
-          <p className="mt-1 text-sm text-ink-muted">
+          <p className="mt-1.5 text-sm text-ink-muted">
             Plan a new trip or open your saved itineraries organized by State / Union Territory → Destination.
           </p>
         </div>

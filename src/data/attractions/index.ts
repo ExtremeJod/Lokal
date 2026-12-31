@@ -4,13 +4,17 @@ import { RAJASTHAN_ATTRACTIONS } from './rajasthan';
 import { HIMALAYA_ATTRACTIONS } from './himalaya';
 import { NORTH_INDIA_ATTRACTIONS } from './north';
 import { HERITAGE_COAST_ATTRACTIONS } from './heritageCoast';
+import { ATTRACTION_PHOTOS } from './placePhotos';
 
 export const ALL_ATTRACTIONS: Attraction[] = [
   ...RAJASTHAN_ATTRACTIONS,
   ...HIMALAYA_ATTRACTIONS,
   ...NORTH_INDIA_ATTRACTIONS,
   ...HERITAGE_COAST_ATTRACTIONS,
-];
+].map((attraction) => ({
+  ...attraction,
+  image: attraction.image ?? ATTRACTION_PHOTOS[attraction.id],
+}));
 
 const ATTRACTION_MAP = new Map<string, Attraction>(ALL_ATTRACTIONS.map((a) => [a.id, a]));
 

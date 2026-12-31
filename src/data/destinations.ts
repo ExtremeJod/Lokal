@@ -172,7 +172,7 @@ export const DESTINATIONS: Destination[] = [
     tagline: 'Heritage rural museum, bustling bazaars, and Punjabi feasts',
     description:
       'Set on the banks of the Sutlej plain in central Punjab, Ludhiana showcases agricultural heritage, historic forts, lively markets, and authentic regional dining.',
-    coverImage: '/images/amritsar.jpg',
+    coverImage: '/images/ludhiana.jpg',
     recommendedDays: '1–2 days',
     bestSeason: 'October to March',
     suitableSeasons: ['Winter', 'Autumn'],

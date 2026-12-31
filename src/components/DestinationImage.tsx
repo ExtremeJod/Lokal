@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { isSafeUrl } from '../utils/sanitize';
 import type { AttractionCategory } from '../types/travel';
 
@@ -296,6 +296,10 @@ export function DestinationImage({
 }: DestinationImageProps) {
   const [failed, setFailed] = useState(false);
 
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
   if (!src || failed || !isSafeUrl(src)) {
     return (
       <DestinationArtwork
@@ -314,6 +318,7 @@ export function DestinationImage({
         alt={alt}
         loading={priority ? 'eager' : 'lazy'}
         decoding="async"
+        referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
         className={`h-full w-full ${imgClassName}`}
       />

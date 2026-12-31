@@ -24,29 +24,29 @@ export function Layout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-dvh bg-surface text-ink flex flex-col">
       {/* Top Navigation */}
-      <header className="sticky top-0 z-30 border-b border-border/80 bg-white/92 backdrop-blur-md pt-safe">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6 lg:px-8">
+      <header className="sticky top-0 z-30 border-b border-border/80 bg-surface/94 backdrop-blur-md pt-safe">
+        <div className="mx-auto flex h-17 max-w-6xl items-center justify-between px-4 sm:px-6 lg:px-8">
           <Link to="/" className="flex items-center focus-visible:outline-none">
             <BrandLogo />
           </Link>
 
-          <nav aria-label="Main navigation" className="hidden items-center gap-1 md:flex">
+          <nav aria-label="Main navigation" className="hidden items-center gap-7 md:flex">
             {navItems.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
                 end={item.exact}
                 className={({ isActive }) =>
-                  `relative inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium transition ${
+                  `relative inline-flex items-center gap-1.5 py-2 text-[12px] font-semibold tracking-[0.14em] uppercase transition ${
                     isActive
-                      ? 'bg-teal-soft text-teal'
-                      : 'text-ink-muted hover:bg-surface-warm hover:text-ink'
+                      ? 'text-teal after:absolute after:right-0 after:bottom-0 after:left-0 after:h-[2px] after:rounded-full after:bg-teal'
+                      : 'text-ink-muted hover:text-ink'
                   }`
                 }
               >
                 {item.label}
                 {item.badge ? (
-                  <span className="ml-0.5 inline-flex min-w-5 items-center justify-center rounded-full bg-teal px-1.5 py-0.5 text-[11px] font-semibold leading-none text-white tabular-nums">
+                  <span className="ml-0.5 inline-flex min-w-5 items-center justify-center rounded-full bg-teal px-1.5 py-0.5 text-[10px] font-semibold tracking-normal leading-none text-white tabular-nums">
                     {item.badge}
                   </span>
                 ) : null}
@@ -59,7 +59,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={() => pwa.triggerInstall()}
-                className="rounded-full border border-teal/25 bg-teal-soft px-3.5 py-1.5 text-xs font-semibold text-teal transition hover:bg-teal hover:text-white"
+                className="rounded-full border border-ink/15 bg-white px-4 py-1.5 text-[11px] font-semibold tracking-[0.12em] text-ink uppercase transition hover:border-teal hover:text-teal"
               >
                 Install app
               </button>

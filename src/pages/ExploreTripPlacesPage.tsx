@@ -83,42 +83,45 @@ function TripSwipeCard({
         transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
       }}
       whileDrag={{ cursor: 'grabbing', scale: 1.015 }}
-      className="relative z-10 w-full cursor-grab touch-pan-y select-none overflow-hidden rounded-[28px] border border-border/80 bg-white shadow-swipe will-change-transform"
+      className="relative z-10 w-full cursor-grab touch-pan-y select-none overflow-hidden rounded-2xl border border-border/90 bg-white shadow-swipe will-change-transform"
     >
       <motion.div
         style={{ opacity: likeOpacity }}
-        className="pointer-events-none absolute top-5 left-5 z-20 rounded-full border-2 border-sage bg-white/95 px-4 py-1 text-sm font-bold text-sage shadow-sm"
+        className="pointer-events-none absolute top-5 left-5 z-20 rounded-sm border-2 border-sage bg-white/96 px-4 py-1 text-xs font-bold tracking-[0.14em] text-sage uppercase shadow-sm"
       >
         Saved
       </motion.div>
       <motion.div
         style={{ opacity: skipOpacity }}
-        className="pointer-events-none absolute top-5 right-5 z-20 rounded-full border-2 border-terracotta bg-white/95 px-4 py-1 text-sm font-bold text-terracotta shadow-sm"
+        className="pointer-events-none absolute top-5 right-5 z-20 rounded-sm border-2 border-terracotta bg-white/96 px-4 py-1 text-xs font-bold tracking-[0.14em] text-terracotta uppercase shadow-sm"
       >
         Skip
       </motion.div>
 
-      <div className="relative">
-        <DestinationImage
-          src={attraction.image}
-          alt={attraction.name}
-          destinationId={destinationId}
-          category={attraction.category}
-          className="aspect-[4/3] max-h-[290px] w-full sm:max-h-[320px]"
-        />
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-ink/55 to-transparent" />
-        <div className="absolute bottom-3.5 left-4 flex flex-wrap items-center gap-2">
-          <CategoryBadge category={attraction.category} className="bg-white/92 backdrop-blur" />
-          <span className="inline-flex items-center gap-1 rounded-full bg-white/92 px-2.5 py-0.5 text-xs font-medium text-ink backdrop-blur">
-            <MapPin className="h-3 w-3 text-teal" />
-            {attraction.area}
-          </span>
+      <div className="p-2 pb-0">
+        <div className="relative overflow-hidden rounded-xl">
+          <DestinationImage
+            src={attraction.image}
+            alt={attraction.name}
+            destinationId={destinationId}
+            category={attraction.category}
+            priority
+            className="aspect-[4/3] max-h-[300px] w-full sm:max-h-[330px]"
+          />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-ink/60 to-transparent" />
+          <div className="absolute bottom-3 left-3.5 flex flex-wrap items-center gap-2">
+            <CategoryBadge category={attraction.category} className="bg-white/94 backdrop-blur" />
+            <span className="inline-flex items-center gap-1 rounded-full bg-white/94 px-2.5 py-0.5 text-xs font-medium text-ink backdrop-blur">
+              <MapPin className="h-3 w-3 text-terracotta" />
+              {attraction.area}
+            </span>
+          </div>
         </div>
       </div>
 
       <div className="space-y-3 p-5 sm:p-6">
         <div className="space-y-1.5">
-          <h2 className="font-serif text-2xl leading-tight font-medium text-ink">
+          <h2 className="font-serif text-[1.7rem] leading-tight font-medium text-ink">
             {attraction.name}
           </h2>
           <p className="text-sm leading-relaxed text-ink-muted">{attraction.description}</p>

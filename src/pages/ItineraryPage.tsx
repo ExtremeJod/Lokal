@@ -27,6 +27,7 @@ import {
 } from '../services/itineraryEngine';
 import type { Attraction, ItineraryDay } from '../types/travel';
 import { CategoryBadge } from '../components/CategoryBadge';
+import { DestinationImage } from '../components/DestinationImage';
 import { useApp } from '../context/AppContext';
 import { formatDateRange, formatDurationMinutes, formatReadableDate } from '../utils/dates';
 import { safeId } from '../utils/sanitize';
@@ -226,12 +227,19 @@ export function ItineraryEditorPanel({
                             }`}
                           >
                             <div className="flex min-w-0 gap-3.5">
-                              <div className="w-18 shrink-0 pt-0.5">
+                              <div className="w-16 shrink-0 pt-0.5">
                                 <span className="text-xs font-semibold text-teal tabular-nums">
                                   {formatClock12h(stop.startTimeEstimate)}
                                 </span>
                                 <p className="mt-0.5 text-[11px] text-ink-soft">est.</p>
                               </div>
+                              <DestinationImage
+                                src={attraction.image}
+                                alt={attraction.name}
+                                destinationId={destinationId}
+                                category={attraction.category}
+                                className="hidden h-16 w-20 shrink-0 rounded-xl border border-border/70 sm:block"
+                              />
                               <div className="min-w-0 space-y-1">
                                 <div className="flex flex-wrap items-center gap-2">
                                   {visitTracking &&

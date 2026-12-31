@@ -434,12 +434,13 @@ export function ProfilePage() {
 
   return (
     <div className="mx-auto max-w-5xl px-4 pt-6 sm:px-6 sm:pt-10 lg:px-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border/80 pb-6">
         <div>
-          <h1 className="font-serif text-3xl font-medium tracking-[-0.02em] text-ink sm:text-4xl">
+          <p className="font-script text-xl text-terracotta">Traveler Account</p>
+          <h1 className="mt-0.5 font-serif text-4xl font-medium tracking-[-0.015em] text-ink sm:text-[2.75rem]">
             Profile
           </h1>
-          <p className="mt-1 text-sm text-ink-muted">
+          <p className="mt-1.5 text-sm text-ink-muted">
             Manage your personal account, travel preferences, and synced trips.
           </p>
         </div>

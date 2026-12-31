@@ -190,3 +190,18 @@ describe('Seasonal discovery', () => {
     expect(udaipurIdx).toBeLessThan(manaliIdx);
   });
 });
+
+describe('Real place photography coverage', () => {
+  it('provides a unique local cover image for every destination and a real photo URL for every attraction', () => {
+    const uniqueCoverImages = new Set(DESTINATIONS.map((d) => d.coverImage));
+    expect(uniqueCoverImages.size).toBe(DESTINATIONS.length);
+    for (const dest of DESTINATIONS) {
+      expect(dest.coverImage).toMatch(/^\/images\/[a-z]+\.jpg$/);
+    }
+
+    expect(ALL_ATTRACTIONS.length).toBeGreaterThanOrEqual(166);
+    for (const attraction of ALL_ATTRACTIONS) {
+      expect(attraction.image, `Missing photo for ${attraction.id}`).toMatch(/^https:\/\//);
+    }
+  });
+});

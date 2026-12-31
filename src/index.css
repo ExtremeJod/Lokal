@@ -2,26 +2,27 @@
 
 @theme {
   --color-canvas: #ffffff;
-  --color-surface: #f9f8f5;
-  --color-surface-warm: #f2eee6;
-  --color-sand: #e8dfd1;
-  --color-sand-dark: #c9b9a3;
-  --color-ink: #16232b;
-  --color-ink-muted: #52616b;
-  --color-ink-soft: #758591;
-  --color-sky: #5b9ec9;
-  --color-sky-soft: #ebf4fa;
-  --color-teal: #1f7a7a;
-  --color-teal-hover: #176161;
-  --color-teal-soft: #e6f2f2;
+  --color-surface: #faf8f4;
+  --color-surface-warm: #f3efe7;
+  --color-sand: #eae3d6;
+  --color-sand-dark: #c9beab;
+  --color-ink: #17232b;
+  --color-ink-muted: #55626b;
+  --color-ink-soft: #7b8892;
+  --color-sky: #5594bd;
+  --color-sky-soft: #eef5fa;
+  --color-teal: #1d6f70;
+  --color-teal-hover: #15595a;
+  --color-teal-soft: #e8f3f3;
   --color-sage: #3b7a5e;
   --color-sage-soft: #eaf4ef;
-  --color-terracotta: #b85d43;
-  --color-terracotta-soft: #fbeee9;
-  --color-border: #e5e1d8;
+  --color-terracotta: #c2674d;
+  --color-terracotta-soft: #fbf0ec;
+  --color-border: #e7e1d7;
 
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-serif: "Newsreader", Georgia, "Times New Roman", serif;
+  --font-serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+  --font-script: "Caveat", cursive;
 }
 
 @layer base {
@@ -43,8 +44,8 @@
   }
 
   ::selection {
-    background-color: #d7ebf7;
-    color: #16232b;
+    background-color: #dcecf6;
+    color: #17232b;
   }
 
   :focus-visible {
@@ -54,21 +55,47 @@
   }
 }
 
-/* Soft editorial shadows tailored to light travel surfaces */
+/* Editorial script flourish used sparingly for location signatures */
+.font-script {
+  font-family: var(--font-script);
+}
+
+/* Wide-tracked luxury travel editorial section headings */
+.editorial-heading {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+/* Delicate cartographic contour backdrop inspired by luxury travel journals */
+.editorial-topo-bg {
+  background-image:
+    radial-gradient(ellipse 65% 55% at 88% 12%, rgba(194, 103, 77, 0.045), transparent 70%),
+    radial-gradient(ellipse 55% 50% at 8% 82%, rgba(29, 111, 112, 0.045), transparent 70%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='420' viewBox='0 0 420 420'%3E%3Cg fill='none' stroke='%23d8d0c1' stroke-width='0.9' stroke-opacity='0.34'%3E%3Cpath d='M-40 90 C60 40 160 150 260 100 S390 40 460 95'/%3E%3Cpath d='M-40 140 C75 85 165 195 275 140 S400 85 460 145'/%3E%3Cpath d='M-40 190 C90 135 170 245 290 185 S410 135 460 195'/%3E%3Cpath d='M-40 270 C50 230 140 310 250 275 S380 225 460 280'/%3E%3Cpath d='M-40 330 C70 290 160 365 270 330 S395 280 460 335'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: auto, auto, 420px 420px;
+}
+
+/* Soft editorial gallery shadows tailored to warm ivory travel surfaces */
 .shadow-card {
-  box-shadow: 0 2px 10px -2px rgba(22, 35, 43, 0.05), 0 1px 3px rgba(22, 35, 43, 0.03);
+  box-shadow: 0 2px 12px -3px rgba(23, 35, 43, 0.055), 0 1px 3px rgba(23, 35, 43, 0.025);
 }
 
 .shadow-card-hover {
-  box-shadow: 0 12px 28px -8px rgba(22, 35, 43, 0.1), 0 4px 10px -2px rgba(22, 35, 43, 0.04);
+  box-shadow: 0 18px 36px -12px rgba(23, 35, 43, 0.11), 0 4px 12px -3px rgba(23, 35, 43, 0.04);
+}
+
+.shadow-postcard {
+  box-shadow: 0 16px 34px -10px rgba(23, 35, 43, 0.14), 0 4px 10px -2px rgba(23, 35, 43, 0.05);
 }
 
 .shadow-swipe {
-  box-shadow: 0 22px 46px -14px rgba(22, 35, 43, 0.16), 0 6px 16px -4px rgba(22, 35, 43, 0.06);
+  box-shadow: 0 24px 48px -14px rgba(23, 35, 43, 0.17), 0 6px 16px -4px rgba(23, 35, 43, 0.06);
 }
 
 .shadow-floating {
-  box-shadow: 0 12px 32px -6px rgba(22, 35, 43, 0.14), 0 2px 8px rgba(22, 35, 43, 0.06);
+  box-shadow: 0 14px 34px -6px rgba(23, 35, 43, 0.14), 0 2px 8px rgba(23, 35, 43, 0.06);
 }
 
 /* Safe-area padding for standalone iOS PWA */
